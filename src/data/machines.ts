@@ -20,6 +20,13 @@ const defs: MachineDef[] = [
   { item: 'elite_energy_cube', kind: 'storage', capacity: 32_000_000, slots: 0, ticksPerOp: 0, usage: 0, tierName: 'Elite', source: 'mekanism' },
   { item: 'ultimate_energy_cube', kind: 'storage', capacity: 128_000_000, slots: 0, ticksPerOp: 0, usage: 0, tierName: 'Ultimate', source: 'mekanism' },
   { item: 'logistical_sorter', kind: 'logistics', slots: 0, ticksPerOp: 0, usage: 0, source: 'mekanism' },
+  // Defenses. ICBM radar range 500 and EMP Tower radius 150 come from config/ICBM.cfg;
+  // power draws are estimates. capacity = EMP charge (J) or fortron storage.
+  { item: 'radar_station', kind: 'defense', defense: 'radar', slots: 0, ticksPerOp: 0, usage: 100, source: 'assumed' },
+  { item: 'emp_tower', kind: 'defense', defense: 'emp', slots: 0, ticksPerOp: 0, usage: 1000, capacity: 400_000, source: 'assumed' },
+  { item: 'coercion_deriver', kind: 'defense', defense: 'deriver', slots: 0, ticksPerOp: 0, usage: 800, source: 'mffs' },
+  { item: 'fortron_capacitor', kind: 'defense', defense: 'capacitor', slots: 0, ticksPerOp: 0, usage: 0, capacity: 100_000, source: 'mffs' },
+  { item: 'forcefield_projector', kind: 'defense', defense: 'projector', slots: 0, ticksPerOp: 0, usage: 0, capacity: 50_000, source: 'mffs' },
 ];
 
 // Factories: Basic / Advanced / Elite run 3 / 5 / 7 operations in parallel.

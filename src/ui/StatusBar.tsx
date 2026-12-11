@@ -30,6 +30,8 @@ export function StatusBar({ state }: { state: GameState }) {
         <Bar value={p.stored} max={p.capacity || 1} kind="energy" label={`${fmt(p.stored)} / ${fmt(p.capacity)} J`} />
         <span class="muted small">{eta}</span>
       </div>
+      {state.effects.offline > 0 && <span class="status bad">{state.effects.offlineCause || 'Offline'}</span>}
+      {state.effects.sick > 0 && <span class="status warn">Sick</span>}
       <div class="daynight muted small">{isDay(state.tick) ? '☀ Day' : '☾ Night'}</div>
       <div class="muted small">
         {fmt(state.stats.clicks)} clicks · {fmt(state.stats.crafts)} crafts · {fmt(state.stats.smelted)} smelted

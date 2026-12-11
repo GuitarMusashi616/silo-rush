@@ -1,3 +1,4 @@
+import { COMBAT } from '../data/combat';
 import type { ContextId, InfuseType, ItemId, Stack, ToolKind } from './types';
 
 export interface ToolSlot {
@@ -40,7 +41,9 @@ export interface MachineInstance {
   /** What auto-feed pulls into the input queue. */
   feedItem: ItemId | null;
   /** Status for the UI. */
-  status: 'idle' | 'running' | 'no-power' | 'no-fuel' | 'no-infuse' | 'no-input';
+  status: 'idle' | 'running' | 'no-power' | 'no-fuel' | 'no-infuse' | 'no-input' | 'charging' | 'ready' | 'offline';
+  /** Defenses: EMP Tower charge in joules. */
+  charge: number;
   /** Output produced in total (for the card). */
   made: number;
 }
@@ -56,8 +59,17 @@ export interface PowerGrid {
   ratio: number;
 }
 
+/** An assembled ICBM launcher (platform + support frame + control panel). */
+export interface Silo {
+  uid: number;
+  tier: number;
+  missile: ItemId | null;
+  /** Ticks until it can fire again. */
+  cooldown: number;
+}
+
 export interface GameState {
-  version: 1;
+  version: 2;
   seed: number;
   rng: number;
   tick: number;
@@ -73,12 +85,19 @@ export interface GameState {
   /** Tick at which each goal/milestone item was first obtained. */
   splits: Record<string, number>;
   stats: { clicks: number; crafts: number; gathered: number; smelted: number };
+  base: { hp: number; maxHp: number };
+  silos: Silo[];
+  /** Ticks left on status effects from enemy warheads. */
+  effects: { sick: number; offline: number; offlineCause: string };
+  /** Forcefield: fortron stored, capacity, and whether it's projected. */
+  shield: { fortron: number; capacity: number; up: boolean };
+  combat: { fired: number; hits: number; intercepted: number; damageDealt: number };
 }
 
 export function createState(seed: number): GameState {
   const s = seed >>> 0;
   return {
-    version: 1,
+    version: 2,
     seed: s,
     rng: s,
     tick: 0,
@@ -98,6 +117,11 @@ export function createState(seed: number): GameState {
     unlocks: {},
     splits: {},
     stats: { clicks: 0, crafts: 0, gathered: 0, smelted: 0 },
+    base: { hp: COMBAT.baseHp, maxHp: COMBAT.baseHp },
+    silos: [],
+    effects: { sick: 0, offline: 0, offlineCause: '' },
+    shield: { fortron: 0, capacity: 0, up: false },
+    combat: { fired: 0, hits: 0, intercepted: 0, damageDealt: 0 },
   };
 }
 

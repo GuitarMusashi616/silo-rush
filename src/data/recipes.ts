@@ -181,6 +181,14 @@ shaped('advanced_energy_cube', 1, ['ETE', 'oBo', 'ETE'], { E: 'enriched_alloy', 
 shaped('elite_energy_cube', 1, ['RTR', 'gAg', 'RTR'], { R: 'reinforced_alloy', T: 'energy_tablet', g: 'gold_ingot', A: 'advanced_energy_cube' }, 'mekanism');
 shaped('ultimate_energy_cube', 1, ['ATA', 'dEd', 'ATA'], { A: 'atomic_alloy', T: 'energy_tablet', d: 'diamond', E: 'elite_energy_cube' }, 'mekanism');
 
+// ── MFFS forcefield (shapes from the MFFS 4.0.0 jar; BATTERY = Energy Tablet) ──
+shaped('focus_matrix', 1, ['RMR', 'MDM', 'RMR'], { R: 'redstone', M: 'steel_ingot', D: 'diamond' }, 'assumed', {
+  note: 'Focus Matrix recipe is not in the decodable jar code; this is the classic MFFS one.',
+});
+shaped('coercion_deriver', 1, ['S S', 'SFS', 'SBS'], { S: 'steel_ingot', F: 'focus_matrix', B: 'energy_tablet' }, 'mffs');
+shaped('fortron_capacitor', 1, ['SFS', 'FBF', 'SFS'], { S: 'steel_ingot', F: 'focus_matrix', B: 'energy_tablet' }, 'mffs');
+shaped('forcefield_projector', 1, [' D ', 'SSS', 'FBF'], { D: 'diamond', S: 'steel_ingot', F: 'focus_matrix', B: 'energy_tablet' }, 'mffs');
+
 // ── ICBM launchers, defenses ────────────────────────────────────────────────
 shaped('launcher_platform_t1', 1, ['! !', '!C!', '!!!'], { '!': 'bronze_ingot', C: 'basic_circuit' }, 'icbm');
 shaped('launcher_platform_t2', 1, ['! !', '!C!', '!@!'], { '!': 'steel_ingot', C: 'advanced_circuit', '@': 'launcher_platform_t1' }, 'icbm');

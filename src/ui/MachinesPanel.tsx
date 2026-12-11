@@ -1,4 +1,5 @@
 import { BALANCE } from '../data/balance';
+import { COMBAT } from '../data/combat';
 import { getItem } from '../data/items';
 import { getMachine, MACHINES } from '../data/machines';
 import { findRecipe, isDay, opTime, slotFor, slotUsage } from '../core/machines';
@@ -14,6 +15,9 @@ const STATUS: Record<MachineInstance['status'], [string, string]> = {
   'no-fuel': ['No fuel', 'bad'],
   'no-infuse': ['Needs infuse', 'warn'],
   'no-input': ['Empty', 'idle'],
+  charging: ['Charging', 'warn'],
+  ready: ['Ready', 'ok'],
+  offline: ['Offline', 'bad'],
 };
 
 export function MachinesPanel({ store, state }: { store: GameStore; state: GameState }) {
@@ -70,6 +74,7 @@ function MachineCard({ store, state, m }: { store: GameStore; state: GameState; 
 
       {def.kind === 'processor' && <ProcessorBody state={state} m={m} />}
       {def.kind === 'generator' && <GeneratorBody state={state} m={m} />}
+      {def.kind === 'defense' && <DefenseBody state={state} m={m} />}
       {def.kind === 'storage' && <p class="small">Stores {fmt(def.capacity ?? 0)} J for the grid.</p>}
       {def.kind === 'logistics' && <p class="small">Auto-feed is on for the base: machines pull their inputs from storage.</p>}
 
@@ -222,4 +227,50 @@ function GeneratorBody({ state, m }: { state: GameState; m: MachineInstance }) {
       {def.genKind === 'solar' && <div class="muted small">{isDay(state.tick) ? '☀ Daytime' : '☾ Night: no output'}</div>}
     </>
   );
+}
+
+function DefenseBody({ state, m }: { state: GameState; m: MachineInstance }) {
+  const def = getMachine(m.item)!;
+  switch (def.defense) {
+    case 'radar':
+      return (
+        <p class="small">
+          Spots incoming missiles {COMBAT.radarRange} blocks out and cues anti-ballistic missiles. Needs a steady {def.usage} J/t.
+        </p>
+      );
+    case 'emp':
+      return (
+        <>
+          <div class="sub-row">
+            <span aria-hidden="true">⚡</span>
+            <Bar value={m.charge} max={def.capacity ?? 1} kind="energy" label={`${fmt(m.charge)} / ${fmt(def.capacity ?? 0)} J`} />
+          </div>
+          <p class="muted tiny">
+            When full, fires by itself and destroys every missile within {COMBAT.empRadius} blocks. Charges at up to {fmt(def.usage)} J/t.
+          </p>
+        </>
+      );
+    case 'deriver':
+      return (
+        <p class="small">
+          Turns {fmt(def.usage)} J/t into {COMBAT.deriverOutput} fortron/t for the forcefield
+          {state.machines.some((x) => x.item === 'forcefield_projector') ? '.' : '. Needs a Force Field Projector.'}
+        </p>
+      );
+    default:
+      return (
+        <>
+          <div class="sub-row">
+            <span aria-hidden="true">🛡</span>
+            <Bar value={state.shield.fortron} max={state.shield.capacity || 1} kind="shield" label={`${fmt(state.shield.fortron)} fortron`} />
+          </div>
+          <p class="muted tiny">
+            {def.defense === 'projector'
+              ? `Projects the shield: each ${COMBAT.fortronPerHp} fortron absorbs 1 HP of blast damage. Adds ${fmt(def.capacity ?? 0)} capacity.`
+              : `Adds ${fmt(def.capacity ?? 0)} fortron capacity.`}
+            {!state.machines.some((x) => x.item === 'coercion_deriver') && ' Needs a Coercion Deriver to fill it.'}
+          </p>
+        </>
+      );
+  }
 }

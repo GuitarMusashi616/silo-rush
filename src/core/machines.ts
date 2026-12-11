@@ -1,5 +1,6 @@
 // Machine and power-grid simulation, one tick at a time (20 ticks per second).
 import { BALANCE } from '../data/balance';
+import { COMBAT } from '../data/combat';
 import { ITEMS, getItem } from '../data/items';
 import { MACHINES, getMachine } from '../data/machines';
 import { PROCESS_BY_INPUT } from './crafting';
@@ -29,6 +30,7 @@ export function placeMachine(state: GameState, item: ItemId, events: GameEvent[]
     autoFeed: !!state.unlocks['autofeed'],
     feedItem: null,
     status: 'idle',
+    charge: 0,
     made: 0,
   };
   state.machines.push(m);
@@ -265,12 +267,45 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
     generated += out;
   }
 
-  // 2. Processors start work and add up their power demand.
+  // 2. Processors start work and add up their power demand. An EMP blast or
+  // a freeze takes every electric machine and defense offline.
+  const offline = state.effects.offline > 0;
   let demand = 0;
   const active: Array<{ m: MachineInstance; def: MachineDef }> = [];
+  const defenses: Array<{ m: MachineInstance; def: MachineDef; want: number }> = [];
+  let shieldCap = 0;
+  let hasProjector = false;
   for (const m of state.machines) {
     const def = MACHINES.get(m.item)!;
+    if (def.kind === 'defense') {
+      if (def.defense === 'projector') hasProjector = true;
+      if (def.defense === 'projector' || def.defense === 'capacitor') shieldCap += def.capacity ?? 0;
+    }
+  }
+  for (const m of state.machines) {
+    const def = MACHINES.get(m.item)!;
+    if (def.kind === 'defense') {
+      if (offline) {
+        m.status = 'offline';
+        continue;
+      }
+      let want = 0;
+      if (def.defense === 'radar') want = def.usage;
+      else if (def.defense === 'emp') want = Math.min(def.usage, (def.capacity ?? 0) - m.charge);
+      else if (def.defense === 'deriver' && hasProjector && state.shield.fortron < shieldCap) want = def.usage;
+      if (def.defense === 'capacitor' || def.defense === 'projector') m.status = 'running';
+      else if (want === 0) m.status = def.defense === 'emp' ? 'ready' : 'idle';
+      if (want > 0) {
+        demand += want;
+        defenses.push({ m, def, want });
+      }
+      continue;
+    }
     if (def.kind !== 'processor') continue;
+    if (offline && def.usage > 0) {
+      m.status = 'offline';
+      continue;
+    }
     autoFeed(state, m, def, events);
     startSlots(m, def);
     const working = m.slots.filter((s) => s.item !== null).length;
@@ -314,6 +349,29 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
     m.status = ratio === 0 ? 'no-power' : 'running';
     if (ratio > 0) advance(state, m, def, ratio, events);
   }
+
+  // 5. Defenses: radar needs full power, the EMP Tower charges, the deriver makes fortron.
+  for (const { m, def, want } of defenses) {
+    const got = Math.floor((want * ratio) / 1000);
+    if (def.defense === 'radar') m.status = ratio >= 1000 ? 'running' : 'no-power';
+    else if (def.defense === 'emp') {
+      m.charge = Math.min(def.capacity ?? 0, m.charge + got);
+      m.status = got > 0 ? 'charging' : 'no-power';
+    } else if (def.defense === 'deriver') {
+      state.shield.fortron += Math.floor((COMBAT.deriverOutput * ratio) / 1000);
+      m.status = got > 0 ? 'running' : 'no-power';
+    }
+  }
+  const sh = state.shield;
+  sh.capacity = shieldCap;
+  sh.up = hasProjector && !offline && sh.fortron > 0;
+  if (sh.up) sh.fortron -= Math.min(sh.fortron, COMBAT.projectorUpkeep);
+  sh.fortron = Math.min(sh.fortron, sh.capacity);
+}
+
+/** Powered, working radar? */
+export function hasRadar(state: GameState): boolean {
+  return state.effects.offline === 0 && state.machines.some((m) => m.item === 'radar_station' && m.status === 'running');
 }
 
 function startSlots(m: MachineInstance, def: MachineDef): void {

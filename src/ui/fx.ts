@@ -207,6 +207,40 @@ function handle(events: GameEvent[]): void {
       case 'error':
         toast(e.message, 'bad');
         break;
+      case 'launched':
+        if (e.side === 0) {
+          pulse(`[data-silo="${e.uid}"]`, 'pop');
+          toast(`🚀 ${getItem(e.item).name} away: impact in ${Math.ceil(e.eta / 20)}s`, 'good');
+        }
+        break;
+      case 'detected':
+        if (e.side === 0) toast(`📡 ${getItem(e.item).name} incoming: ${Math.ceil(e.eta / 20)}s`, 'bad');
+        break;
+      case 'intercepted':
+        toast(
+          e.side === 0
+            ? `🎯 ${e.by === 'emp' ? 'EMP Tower' : 'ABM'} destroyed an incoming ${getItem(e.item).name}`
+            : `Your ${getItem(e.item).name} was shot down`,
+          e.side === 0 ? 'good' : 'bad',
+        );
+        break;
+      case 'abmMissed':
+        if (e.side === 0) toast(`ABM missed the ${getItem(e.item).name}!`, 'bad');
+        break;
+      case 'impact': {
+        if (e.effect === 'heal') {
+          toast(`💚 Base repaired +${-e.damage || 0} HP`, 'good');
+          break;
+        }
+        const bits = [`−${e.damage} HP`];
+        if (e.absorbed) bits.push(`shield −${e.absorbed}`);
+        if (e.wrecked.length) bits.push(`wrecked ${e.wrecked.map((w) => getItem(w).name).join(', ')}`);
+        if (e.side === 0) {
+          toast(`💥 Hit by ${getItem(e.item).name}: ${bits.join(' · ')}`, 'bad');
+          shake();
+        } else toast(`💥 Your ${getItem(e.item).name} hit: ${bits.join(' · ')}`, 'split');
+        break;
+      }
     }
   }
 }
@@ -266,4 +300,23 @@ function animateCraft(e: Extract<GameEvent, { type: 'crafted' }>): void {
       });
     }, last);
   });
+}
+
+function shake(): void {
+  if (reduceMotion()) return;
+  const app = document.querySelector('.app');
+  app?.animate(
+    [
+      { transform: 'translate(0,0)' },
+      { transform: 'translate(-6px,3px)' },
+      { transform: 'translate(5px,-4px)' },
+      { transform: 'translate(-3px,2px)' },
+      { transform: 'translate(0,0)' },
+    ],
+    { duration: 380 },
+  );
+  const flash = document.createElement('div');
+  flash.className = 'fx-flash';
+  layer?.appendChild(flash);
+  flash.animate([{ opacity: 0.55 }, { opacity: 0 }], { duration: 600 }).onfinish = () => flash.remove();
 }

@@ -243,6 +243,11 @@ item('radar_gun', 'Radar Gun', 'component', '#4a5a6a', 'icbm');
 item('radar_station', 'Radar Station', 'defense', '#3a5a4a', 'icbm', { accent: '#3ad83a' });
 item('emp_tower', 'EMP Tower', 'defense', '#2a3a5a', 'icbm', { accent: '#3ad8f0' });
 item('reinforced_glass', 'Reinforced Glass', 'block', '#9ab8c8', 'icbm');
+// ── MFFS (Modular Force Field System): the forcefield ───────────────────────
+item('focus_matrix', 'Focus Matrix', 'component', '#3a6ad8', 'mffs', { accent: '#8ad8f0' });
+item('coercion_deriver', 'Coercion Deriver', 'defense', '#2a4a6a', 'mffs', { accent: '#3a8af0' });
+item('fortron_capacitor', 'Fortron Capacitor', 'defense', '#2a4a6a', 'mffs', { accent: '#8ad8f0' });
+item('forcefield_projector', 'Force Field Projector', 'defense', '#2a4a6a', 'mffs', { accent: '#5ae0ff' });
 item('missile_module', 'Missile Module', 'missile', '#c8c8c8', 'icbm', { accent: '#d83a3a' });
 
 // ── ICBM explosives and missiles ────────────────────────────────────────────

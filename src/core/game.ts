@@ -4,6 +4,7 @@
 import { craft } from './crafting';
 import type { GameEvent } from './events';
 import { click, equip, setZone } from './gather';
+import { armSilo, assembleLauncher, disarmSilo, dismantleLauncher } from './launchers';
 import { installUpgrade, loadMachine, pickUpMachine, placeMachine, refreshUnlocks, setAutoFeed, stepMachines, unloadMachine } from './machines';
 import type { GameState } from './state';
 import type { ContextId, ItemId } from './types';
@@ -18,7 +19,13 @@ export type Action =
   | { t: 'load'; uid: number; item: ItemId; n: number; slot?: 'input' | 'fuel' | 'infuse' }
   | { t: 'unload'; uid: number }
   | { t: 'autofeed'; uid: number; on: boolean }
-  | { t: 'upgrade'; uid: number; kind: 'speed' | 'energy' };
+  | { t: 'upgrade'; uid: number; kind: 'speed' | 'energy' }
+  | { t: 'assemble'; tier: number }
+  | { t: 'dismantle'; uid: number }
+  | { t: 'arm'; uid: number; item: ItemId }
+  | { t: 'disarm'; uid: number }
+  /** Needs a match (two bases): handled by matchApply(). */
+  | { t: 'fire'; uid: number };
 
 export function applyAction(state: GameState, a: Action): GameEvent[] {
   const events: GameEvent[] = [];
@@ -53,6 +60,21 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
     case 'upgrade':
       installUpgrade(state, a.uid, a.kind, events);
       break;
+    case 'assemble':
+      assembleLauncher(state, a.tier, events);
+      break;
+    case 'dismantle':
+      dismantleLauncher(state, a.uid);
+      break;
+    case 'arm':
+      armSilo(state, a.uid, a.item, events);
+      break;
+    case 'disarm':
+      disarmSilo(state, a.uid);
+      break;
+    case 'fire':
+      events.push({ type: 'error', message: 'Launching needs a match' });
+      break;
   }
   refreshUnlocks(state, events);
   return events;
@@ -62,6 +84,10 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
 export function step(state: GameState): GameEvent[] {
   const events: GameEvent[] = [];
   stepMachines(state, events);
+  for (const s of state.silos) if (s.cooldown > 0) s.cooldown--;
+  const fx = state.effects;
+  if (fx.sick > 0) fx.sick--;
+  if (fx.offline > 0 && --fx.offline === 0) fx.offlineCause = '';
   state.tick++;
   return events;
 }

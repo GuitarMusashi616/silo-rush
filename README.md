@@ -34,6 +34,11 @@ Mekanism machines, factories, generators, energy cubes, brownouts, speed and
 energy upgrades, auto-feed via the Logistical Sorter, the Nether portal unlock,
 the goal tree with next-step hints, the recipe book and crafting animations.
 
-Next: combat (launchers, missile flight, radar, anti-ballistic missiles, EMP
-Tower, forcefield), the AI opponent with difficulty levels, progression
-(campaign, splits, daily seed), then peer-to-peer multiplayer.
+Combat: launchers assembled from platform + frame + panel (ranges 1,000 /
+3,000 / 10,000 from ICBM.cfg), 27 missile types with their own effects,
+real-time missile flight, radar (500 blocks), anti-ballistic missiles, the EMP
+Tower (150 blocks), the MFFS forcefield (fortron), and a scripted training
+rival at four difficulties and three map distances.
+
+Next: an AI opponent that actually gathers and crafts, progression (campaign,
+splits, daily seed), then peer-to-peer multiplayer.

@@ -104,7 +104,9 @@ export function click(state: GameState, ctx: ContextId, events: GameEvent[]): vo
   state.stats.clicks++;
   const kind = targetTool(ctx, target);
   const g = state.gather[ctx];
-  g.progress += toolPower(state, kind);
+  const power = toolPower(state, kind);
+  // Sickness from chemical warheads halves click power.
+  g.progress += state.effects.sick > 0 ? Math.max(1, power >> 1) : power;
   if (g.progress < target.hardness) {
     events.push({ type: 'hit', ctx, target: target.id, progress: g.progress, hardness: target.hardness });
     return;

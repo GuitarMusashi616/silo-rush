@@ -11,6 +11,8 @@ import { Inventory } from './Inventory';
 import { MachinesPanel } from './MachinesPanel';
 import { StatusBar } from './StatusBar';
 import { useStore, type GameStore } from './store';
+import { GameOverDialog, NewGameDialog } from './Dialogs';
+import { WarRoom } from './WarRoom';
 
 export function App({ store }: { store: GameStore }) {
   const state = useStore(store);
@@ -18,8 +20,14 @@ export function App({ store }: { store: GameStore }) {
   const [pinned, setPinned] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [lastCraft, setLastCraft] = useState<LastCraft | null>(null);
+  const [setup, setSetup] = useState(store.match.tick === 0);
 
   useEffect(() => initFx(store), [store]);
+
+  // The clock stops while choosing a match.
+  useEffect(() => {
+    store.paused = setup;
+  }, [store, setup]);
 
   useEffect(
     () =>
@@ -35,7 +43,7 @@ export function App({ store }: { store: GameStore }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || document.querySelector('.modal')) return;
       const n = Number(e.key);
       if (n >= 1 && n <= CONTEXTS.length) {
         setCtx(CONTEXTS[n - 1]!.id);
@@ -78,9 +86,7 @@ export function App({ store }: { store: GameStore }) {
         <span class="spacer" />
         <button
           class="btn small"
-          onClick={() => {
-            if (confirm('Start a new game? Your current progress will be lost.')) store.newGame();
-          }}
+          onClick={() => setSetup(true)}
         >
           New game
         </button>
@@ -91,6 +97,7 @@ export function App({ store }: { store: GameStore }) {
           <Inventory store={store} state={state} onSelect={setSelected} />
         </div>
         <div class="col col-mid">
+          <WarRoom store={store} state={state} />
           <MachinesPanel store={store} state={state} />
           <Workbench last={lastCraft} state={state} />
         </div>
@@ -101,6 +108,19 @@ export function App({ store }: { store: GameStore }) {
         </div>
       </main>
       <StatusBar state={state} />
+      {setup && (
+        <NewGameDialog
+          initial={store.options()}
+          onClose={store.match.tick > 0 && store.match.winner === null ? () => setSetup(false) : undefined}
+          onStart={(o) => {
+            if (store.match.tick > 0 && store.match.winner === null && !confirm('Abandon the current match?')) return;
+            store.newGame(o);
+            setLastCraft(null);
+            setSetup(false);
+          }}
+        />
+      )}
+      {!setup && store.match.winner !== null && <GameOverDialog match={store.match} onAgain={() => setSetup(true)} />}
     </div>
   );
 }

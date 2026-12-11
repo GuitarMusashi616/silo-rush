@@ -5,7 +5,7 @@
 export type ItemId = string;
 
 /** Where a piece of data came from. `assumed` marks values we could not read from the mod files. */
-export type Source = 'vanilla' | 'mekanism' | 'icbm' | 'voltz' | 'atomic' | 'assumed' | 'game';
+export type Source = 'vanilla' | 'mekanism' | 'icbm' | 'voltz' | 'atomic' | 'mffs' | 'assumed' | 'game';
 
 export type ItemCategory =
   | 'raw'
@@ -96,7 +96,9 @@ export interface MachineRecipe {
 
 export interface MachineDef {
   item: ItemId;
-  kind: 'processor' | 'generator' | 'storage' | 'logistics';
+  kind: 'processor' | 'generator' | 'storage' | 'logistics' | 'defense';
+  /** What a defense block does. */
+  defense?: DefenseKind;
   process?: ProcessKind;
   /** Parallel processing slots (factories). */
   slots: number;
@@ -115,6 +117,8 @@ export interface MachineDef {
   tierName?: string;
   source: Source;
 }
+
+export type DefenseKind = 'radar' | 'emp' | 'deriver' | 'capacitor' | 'projector';
 
 export type ContextId = 'mining' | 'woodcutting' | 'hunting' | 'fishing' | 'nether';
 

@@ -1022,3 +1022,238 @@ h3 {
     transition: none !important;
   }
 }
+
+/* ── War Room ────────────────────────────────────────────────────────── */
+.warroom {
+  border-color: #5a3a2a;
+}
+.hp-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.base-hp {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.base-hp.them {
+  text-align: right;
+}
+.base-hp-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.base-hp .bar {
+  height: 12px;
+}
+.bar-hp .bar-fill {
+  background: linear-gradient(90deg, #2a8a3a, #3ad86a);
+}
+.bar-hp-low .bar-fill {
+  background: linear-gradient(90deg, #a8201a, #f0503a);
+}
+.bar-shield .bar-fill {
+  background: linear-gradient(90deg, #2a6aa8, #5ae0ff);
+}
+.shield-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.battlemap {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid #2c313b;
+  border-radius: 6px;
+}
+.effects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.effects .status {
+  font-size: 11px;
+  text-transform: none;
+}
+.flights {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+.flights li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.flights.incoming li {
+  background: #2a1410;
+  border-radius: 4px;
+  padding: 2px 6px;
+  animation: alarm 1s infinite alternate;
+}
+@keyframes alarm {
+  to {
+    background: #3a1a14;
+  }
+}
+.eta {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.silo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.silo {
+  background: var(--panel-2);
+  border: 1px solid #5a3a2a;
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.silo-body {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.silo-slot {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #121418;
+  border: 1px dashed #4a5262;
+  border-radius: 6px;
+}
+.silo-slot.armed {
+  border: 1px solid var(--accent);
+  background: #2a1a12;
+}
+.silo-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.btn.fire {
+  background: #4a1a12;
+  border-color: #d8402a;
+  color: #ffb09a;
+  font-weight: 700;
+  align-self: flex-start;
+}
+.btn.fire:hover:not(:disabled) {
+  background: #6a2216;
+}
+.war-log {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  background: #121418;
+  border-radius: 6px;
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+.tone-good {
+  color: #9af0a0;
+}
+.tone-bad {
+  color: #ffa08a;
+}
+.bad-text {
+  color: var(--bad);
+}
+.fx-flash {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle, transparent 40%, #f0301a 130%);
+}
+
+/* ── Dialogs ─────────────────────────────────────────────────────────── */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #000a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 80;
+  padding: 16px;
+}
+.modal {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 18px 20px;
+  width: min(640px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 10px 40px #000c;
+}
+.modal h2 {
+  margin-bottom: 6px;
+}
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 6px;
+}
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  background: #20242c;
+  border: 1px solid #3a404c;
+  border-radius: 8px;
+  padding: 8px;
+}
+.choice.active {
+  border-color: var(--accent);
+  background: #2a2412;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.victory {
+  color: var(--accent);
+}
+.defeat {
+  color: var(--bad);
+}
+.stats {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.stats th,
+.stats td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+.stats th:first-child,
+.stats td:first-child {
+  text-align: left;
+  color: var(--muted);
+}

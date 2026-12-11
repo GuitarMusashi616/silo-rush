@@ -4,16 +4,19 @@
 import { useEffect, useState } from 'preact/hooks';
 import { BALANCE } from '../data/balance';
 import type { GameEvent } from '../core/events';
-import { applyAction, step, type Action } from '../core/game';
-import { createState, type GameState } from '../core/state';
+import type { Action } from '../core/game';
+import { createMatch, matchApply, matchStep, type Match, type MatchOptions } from '../core/match';
+import type { GameState } from '../core/state';
 
-const SAVE_KEY = 'silo-rush-save-v1';
+const SAVE_KEY = 'silo-rush-save-v2';
+const OPTS_KEY = 'silo-rush-options';
+export const DEFAULT_OPTIONS: MatchOptions = { distance: 800, difficulty: 'soldier' };
 const TICK_MS = 1000 / BALANCE.ticksPerSecond;
 
 export type EventListener = (events: GameEvent[]) => void;
 
 export class GameStore {
-  state: GameState;
+  match: Match;
   version = 0;
   paused = false;
   private listeners = new Set<() => void>();
@@ -24,7 +27,20 @@ export class GameStore {
   private saveTimer = 0;
 
   constructor() {
-    this.state = this.load() ?? createState(newSeed());
+    this.match = this.load() ?? createMatch(newSeed(), this.options());
+  }
+
+  /** The local player's base. */
+  get state(): GameState {
+    return this.match.players[0]!;
+  }
+
+  options(): MatchOptions {
+    try {
+      return { ...DEFAULT_OPTIONS, ...(JSON.parse(localStorage.getItem(OPTS_KEY) ?? '{}') as Partial<MatchOptions>) };
+    } catch {
+      return DEFAULT_OPTIONS;
+    }
   }
 
   start(): void {
@@ -39,7 +55,7 @@ export class GameStore {
   }
 
   dispatch(action: Action): GameEvent[] {
-    const events = applyAction(this.state, action);
+    const events = matchApply(this.match, 0, action);
     this.emit(events);
     return events;
   }
@@ -53,7 +69,7 @@ export class GameStore {
     const events: GameEvent[] = [];
     let n = 0;
     while (this.acc >= TICK_MS && n < BALANCE.maxCatchUpTicksPerFrame) {
-      events.push(...step(this.state));
+      events.push(...matchStep(this.match));
       this.acc -= TICK_MS;
       n++;
     }
@@ -87,25 +103,31 @@ export class GameStore {
 
   save(): void {
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(this.state));
+      localStorage.setItem(SAVE_KEY, JSON.stringify(this.match));
     } catch {
       // Storage full or blocked: the game still runs, it just won't persist.
     }
   }
 
-  private load(): GameState | null {
+  private load(): Match | null {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return null;
-      const s = JSON.parse(raw) as GameState;
-      return s.version === 1 ? s : null;
+      const s = JSON.parse(raw) as Match;
+      return s.version === 2 && Array.isArray(s.players) ? s : null;
     } catch {
       return null;
     }
   }
 
-  newGame(): void {
-    this.state = createState(newSeed());
+  newGame(opts: MatchOptions = this.options()): void {
+    try {
+      localStorage.setItem(OPTS_KEY, JSON.stringify(opts));
+    } catch {
+      // ignore
+    }
+    this.match = createMatch(newSeed(), opts);
+    this.acc = 0;
     this.save();
     this.emit([]);
   }
