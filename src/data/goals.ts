@@ -1,0 +1,26 @@
+// The goal ladder shown in the Goals panel. Each "age" is a milestone the
+// player races through; finishing a goal records a speedrun split.
+import type { Goal } from '../core/types';
+
+export const GOALS: readonly Goal[] = [
+  { id: 'table', item: 'crafting_table', n: 1, age: 'Stone Age', blurb: 'Chop wood, make planks, unlock 3×3 crafting.' },
+  { id: 'stone_pick', item: 'stone_pickaxe', n: 1, age: 'Stone Age', blurb: 'A stone pickaxe opens the Caves.' },
+  { id: 'furnace', item: 'furnace', n: 1, age: 'Stone Age', blurb: 'Smelt your first ores.' },
+  { id: 'iron_pick', item: 'iron_pickaxe', n: 1, age: 'Industrial', blurb: 'Iron tools reach the Deep Layers.' },
+  { id: 'infuser', item: 'metallurgic_infuser', n: 1, age: 'Industrial', blurb: 'The heart of Mekanism: steel, circuits, alloys.' },
+  { id: 'circuit', item: 'basic_circuit', n: 1, age: 'Mekanism', blurb: 'Osmium + redstone in the Infuser.' },
+  { id: 'steel', item: 'steel_ingot', n: 4, age: 'Mekanism', blurb: 'Iron → enriched iron → steel dust → steel.' },
+  { id: 'heat_gen', item: 'heat_generator', n: 1, age: 'Mekanism', blurb: 'Power: 150 J/t from burning fuel.' },
+  { id: 'enrich', item: 'enrichment_chamber', n: 1, age: 'Mekanism', blurb: 'Doubles every ore.' },
+  { id: 'cube', item: 'basic_energy_cube', n: 1, age: 'Mekanism', blurb: 'Store 2,000,000 J for later.' },
+  { id: 'factory', item: 'basic_smelting_factory', n: 1, age: 'Mekanism', blurb: 'Three smelts at once.' },
+  { id: 'platform', item: 'launcher_platform_t1', n: 1, age: 'Missile Age', blurb: 'Holds your first missile.' },
+  { id: 'panel', item: 'launcher_panel_t1', n: 1, age: 'Missile Age', blurb: 'Fires missiles from the platform.' },
+  { id: 'frame', item: 'launcher_frame_t1', n: 1, age: 'Missile Age', blurb: 'Steadies the missile for launch.' },
+  { id: 'missile', item: 'condensed_missile', n: 1, age: 'Missile Age', blurb: 'Your first conventional missile.' },
+  { id: 'radar', item: 'radar_station', n: 1, age: 'Missile Age', blurb: 'See what is coming for you.' },
+  { id: 'portal', item: 'nether_portal', n: 1, age: 'Nether', blurb: '10 obsidian and a spark.' },
+  { id: 'thermobaric', item: 'thermobaric_explosive', n: 1, age: 'Nuclear', blurb: 'Chemical, incendiary and repulsive in one.' },
+  { id: 'nuke', item: 'nuclear_missile', n: 1, age: 'Nuclear', blurb: 'Thermobaric core wrapped in uranium.' },
+  { id: 'antimatter', item: 'antimatter_missile', n: 1, age: 'Antimatter', blurb: 'Matter + antimatter = no matter.' },
+];

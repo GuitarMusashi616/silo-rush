@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import { checkCraft, RECIPE_BY_ID, RECIPES_FOR } from './crafting';
+import { applyAction, step } from './game';
+import { add } from './inventory';
+import { nextStep, requirementTree } from './planner';
+import { createState, type GameState } from './state';
+
+function recipeFor(item: string, i = 0): string {
+  return RECIPES_FOR.get(item)![i]!.id;
+}
+
+function run(state: GameState, ticks: number): void {
+  for (let i = 0; i < ticks; i++) step(state);
+}
+
+describe('gathering', () => {
+  it('hands can dig the surface but not stone', () => {
+    const s = createState(1);
+    for (let i = 0; i < 200; i++) applyAction(s, { t: 'click', ctx: 'mining' });
+    expect(s.inv['cobblestone'] ?? 0).toBe(0);
+    expect((s.inv['dirt'] ?? 0) + (s.inv['sand'] ?? 0) + (s.inv['gravel'] ?? 0)).toBeGreaterThan(0);
+  });
+
+  it('a wooden pickaxe mines stone and wears out', () => {
+    const s = createState(2);
+    add(s, 'wooden_pickaxe', 1);
+    applyAction(s, { t: 'equip', item: 'wooden_pickaxe' });
+    let broke = false;
+    for (let i = 0; i < 2000 && !broke; i++) {
+      broke = applyAction(s, { t: 'click', ctx: 'mining' }).some((e) => e.type === 'toolBroke');
+    }
+    expect(broke).toBe(true);
+    expect(s.inv['cobblestone'] ?? 0).toBeGreaterThan(0);
+    expect(s.equipped.pickaxe).toBeUndefined();
+  });
+
+  it('caves need a stone pickaxe', () => {
+    const s = createState(3);
+    const ev = applyAction(s, { t: 'zone', ctx: 'mining', zone: 'caves' });
+    expect(ev.some((e) => e.type === 'blocked')).toBe(true);
+    add(s, 'stone_pickaxe', 1);
+    applyAction(s, { t: 'equip', item: 'stone_pickaxe' });
+    applyAction(s, { t: 'zone', ctx: 'mining', zone: 'caves' });
+    expect(s.gather.mining.zone).toBe('caves');
+  });
+
+  it('is deterministic for a given seed', () => {
+    const a = createState(42);
+    const b = createState(42);
+    for (let i = 0; i < 300; i++) {
+      applyAction(a, { t: 'click', ctx: 'woodcutting' });
+      applyAction(b, { t: 'click', ctx: 'woodcutting' });
+    }
+    expect(a.inv).toEqual(b.inv);
+    expect(a.rng).toBe(b.rng);
+  });
+
+  it('the Nether stays locked until a portal is built', () => {
+    const s = createState(4);
+    expect(applyAction(s, { t: 'click', ctx: 'nether' }).some((e) => e.type === 'blocked')).toBe(true);
+    add(s, 'obsidian', 10);
+    add(s, 'flint_and_steel', 1);
+    const ev = applyAction(s, { t: 'craft', recipe: recipeFor('nether_portal'), times: 1 });
+    expect(ev.some((e) => e.type === 'unlock' && e.key === 'nether')).toBe(true);
+    expect(s.inv['obsidian'] ?? 0).toBe(0);
+    expect(s.inv['flint_and_steel']).toBe(1); // used once, not consumed
+    expect(s.wear['flint_and_steel']).toBe(1);
+  });
+});
+
+describe('crafting', () => {
+  it('3x3 recipes need a crafting table', () => {
+    const s = createState(5);
+    add(s, 'cobblestone', 8);
+    const furnace = RECIPE_BY_ID.get(recipeFor('furnace'))!;
+    expect(checkCraft(s, furnace).blocker).toMatch(/Crafting Table/);
+    add(s, 'crafting_table', 1);
+    expect(checkCraft(s, furnace).max).toBe(1);
+  });
+
+  it('consumes ingredients and returns buckets', () => {
+    const s = createState(6);
+    add(s, 'crafting_table', 1);
+    add(s, 'sulfur', 7);
+    add(s, 'repulsive_explosive', 1);
+    add(s, 'lava_bucket', 1);
+    const ev = applyAction(s, { t: 'craft', recipe: recipeFor('incendiary_explosive'), times: 1 });
+    const crafted = ev.find((e) => e.type === 'crafted');
+    expect(crafted).toBeDefined();
+    expect(s.inv['incendiary_explosive']).toBe(1);
+    expect(s.inv['bucket']).toBe(1);
+    expect(s.inv['sulfur'] ?? 0).toBe(0);
+  });
+});
+
+describe('machines and power', () => {
+  it('a furnace smelts iron with coal in 10 seconds per item', () => {
+    const s = createState(7);
+    add(s, 'furnace', 1);
+    add(s, 'iron_ore', 2);
+    add(s, 'coal', 1);
+    applyAction(s, { t: 'place', item: 'furnace' });
+    const uid = s.machines[0]!.uid;
+    applyAction(s, { t: 'load', uid, item: 'iron_ore', n: 2 });
+    applyAction(s, { t: 'load', uid, item: 'coal', n: 1 });
+    run(s, 199);
+    expect(s.inv['iron_ingot'] ?? 0).toBe(0);
+    run(s, 1);
+    expect(s.inv['iron_ingot']).toBe(1);
+    run(s, 200);
+    expect(s.inv['iron_ingot']).toBe(2);
+  });
+
+  it('a heat generator powers three machines at full speed', () => {
+    const s = createState(8);
+    add(s, 'heat_generator', 1);
+    add(s, 'enrichment_chamber', 3);
+    add(s, 'coal', 10);
+    add(s, 'iron_ore', 30);
+    applyAction(s, { t: 'place', item: 'heat_generator' });
+    const gen = s.machines[0]!.uid;
+    applyAction(s, { t: 'load', uid: gen, item: 'coal', n: 10 });
+    for (let i = 0; i < 3; i++) {
+      applyAction(s, { t: 'place', item: 'enrichment_chamber' });
+      applyAction(s, { t: 'load', uid: s.machines[i + 1]!.uid, item: 'iron_ore', n: 10 });
+    }
+    run(s, 200);
+    expect(s.power.ratio).toBe(1000);
+    expect(s.inv['iron_dust']).toBe(6); // 3 machines x 1 ore x 2 dust
+  });
+
+  it('a fourth machine causes a brownout that slows everything evenly', () => {
+    const s = createState(9);
+    add(s, 'heat_generator', 1);
+    add(s, 'enrichment_chamber', 4);
+    add(s, 'coal', 10);
+    add(s, 'iron_ore', 40);
+    applyAction(s, { t: 'place', item: 'heat_generator' });
+    applyAction(s, { t: 'load', uid: s.machines[0]!.uid, item: 'coal', n: 10 });
+    for (let i = 0; i < 4; i++) {
+      applyAction(s, { t: 'place', item: 'enrichment_chamber' });
+      applyAction(s, { t: 'load', uid: s.machines[i + 1]!.uid, item: 'iron_ore', n: 10 });
+    }
+    run(s, 2000);
+    expect(s.power.ratio).toBeLessThan(1000);
+    expect(s.machines.slice(1).every((m) => m.status === 'running')).toBe(true);
+  });
+
+  it('the metallurgic infuser makes steel dust from iron and carbon', () => {
+    const s = createState(10);
+    add(s, 'heat_generator', 1);
+    add(s, 'metallurgic_infuser', 1);
+    add(s, 'coal', 20);
+    add(s, 'enriched_iron', 1);
+    applyAction(s, { t: 'place', item: 'heat_generator' });
+    applyAction(s, { t: 'load', uid: s.machines[0]!.uid, item: 'coal', n: 10 });
+    applyAction(s, { t: 'place', item: 'metallurgic_infuser' });
+    const inf = s.machines[1]!.uid;
+    applyAction(s, { t: 'load', uid: inf, item: 'coal', n: 1 }); // goes to the infuse buffer
+    applyAction(s, { t: 'load', uid: inf, item: 'enriched_iron', n: 1 });
+    expect(s.machines[1]!.infuse).toEqual({ type: 'carbon', amount: 10 });
+    run(s, 210);
+    expect(s.inv['steel_dust']).toBe(1);
+  });
+
+  it('auto-feed unlocks with a logistical sorter', () => {
+    const s = createState(11);
+    add(s, 'furnace', 1);
+    add(s, 'logistical_sorter', 1);
+    add(s, 'sand', 20);
+    add(s, 'coal', 5);
+    applyAction(s, { t: 'place', item: 'furnace' });
+    const uid = s.machines[0]!.uid;
+    expect(applyAction(s, { t: 'autofeed', uid, on: true }).some((e) => e.type === 'error')).toBe(true);
+    applyAction(s, { t: 'place', item: 'logistical_sorter' });
+    applyAction(s, { t: 'load', uid, item: 'sand', n: 1 });
+    applyAction(s, { t: 'autofeed', uid, on: true });
+    run(s, 2000);
+    expect(s.inv['glass']).toBe(10); // 5 coal x 8 smelts, limited by sand pulled in over time
+  });
+});
+
+describe('planner', () => {
+  it('points at the bottleneck for a crafting table', () => {
+    const s = createState(12);
+    const tree = requirementTree(s, 'crafting_table', 1);
+    expect(nextStep(tree)?.item).toBe('log');
+  });
+
+  it('expands a missile down to raw materials', () => {
+    const s = createState(13);
+    const tree = requirementTree(s, 'condensed_missile', 1);
+    const leaves: string[] = [];
+    const walk = (n: typeof tree) => (n.children.length ? n.children.forEach(walk) : leaves.push(n.item));
+    walk(tree);
+    expect(leaves).toContain('osmium_ore');
+    expect(leaves).toContain('iron_ore');
+  });
+});

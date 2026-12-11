@@ -1,0 +1,106 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { CONTEXTS } from '../data/gathering';
+import { GOALS } from '../data/goals';
+import { requirementTree, type ReqNode } from '../core/planner';
+import type { ContextId } from '../core/types';
+import { CraftableList, GoalsPanel, RecipeBook, Workbench, type LastCraft } from './CraftPanel';
+import { fmtTime } from './format';
+import { initFx } from './fx';
+import { GatherPanel } from './GatherPanel';
+import { Inventory } from './Inventory';
+import { MachinesPanel } from './MachinesPanel';
+import { StatusBar } from './StatusBar';
+import { useStore, type GameStore } from './store';
+
+export function App({ store }: { store: GameStore }) {
+  const state = useStore(store);
+  const [ctx, setCtx] = useState<ContextId>('woodcutting');
+  const [pinned, setPinned] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [lastCraft, setLastCraft] = useState<LastCraft | null>(null);
+
+  useEffect(() => initFx(store), [store]);
+
+  useEffect(
+    () =>
+      store.onEvents((events) => {
+        for (const e of events) {
+          if (e.type === 'crafted') setLastCraft((prev) => ({ recipe: e.recipe, times: e.times, nonce: (prev?.nonce ?? 0) + 1 }));
+        }
+      }),
+    [store],
+  );
+
+  // Keyboard: 1-5 switch gathering context, Space/Enter clicks.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= CONTEXTS.length) {
+        setCtx(CONTEXTS[n - 1]!.id);
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!e.repeat) store.dispatch({ t: 'click', ctx });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [store, ctx]);
+
+  // Items in the current goal's tree float to the top of "Craft now".
+  const goal = GOALS.find((g) => g.id === pinned) ?? GOALS.find((g) => state.splits[g.id] === undefined);
+  const focus = useMemo(() => {
+    const set = new Set<string>();
+    if (!goal) return set;
+    const walk = (n: ReqNode) => {
+      if (n.missing > 0) set.add(n.item);
+      n.children.forEach(walk);
+    };
+    walk(requirementTree(state, goal.item, goal.n));
+    return set;
+  }, [goal, store.version]);
+
+  const age = goal?.age ?? 'Endgame';
+
+  return (
+    <div class="app">
+      <header class="topbar">
+        <h1>
+          SILO<span>RUSH</span>
+        </h1>
+        <span class="age">{age}</span>
+        <span class="clock" title="Match time">
+          ⏱ {fmtTime(state.tick)}
+        </span>
+        <span class="spacer" />
+        <button
+          class="btn small"
+          onClick={() => {
+            if (confirm('Start a new game? Your current progress will be lost.')) store.newGame();
+          }}
+        >
+          New game
+        </button>
+      </header>
+      <main class="columns">
+        <div class="col col-left">
+          <GatherPanel store={store} state={state} ctx={ctx} setCtx={setCtx} />
+          <Inventory store={store} state={state} onSelect={setSelected} />
+        </div>
+        <div class="col col-mid">
+          <MachinesPanel store={store} state={state} />
+          <Workbench last={lastCraft} state={state} />
+        </div>
+        <div class="col col-right">
+          <GoalsPanel store={store} state={state} pinned={pinned} setPinned={setPinned} onSelect={setSelected} />
+          <CraftableList store={store} state={state} focus={focus} />
+          <RecipeBook store={store} state={state} selected={selected} onSelect={setSelected} />
+        </div>
+      </main>
+      <StatusBar state={state} />
+    </div>
+  );
+}
