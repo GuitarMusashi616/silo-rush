@@ -17,7 +17,19 @@ const SLOT_ORDER: Record<'input' | 'fuel' | 'infuse', number> = { input: 0, infu
 const SLOT_LABEL: Record<'input' | 'fuel' | 'infuse', string> = { input: 'Process', infuse: 'Infuse', fuel: 'Fuel' };
 
 /** Every item in storage that fits the machine, grouped by slot, with search. */
-function LoadPicker({ m, options, onPick, onClose }: { m: MachineInstance; options: Array<[string, number]>; onPick: (id: string) => void; onClose: () => void }) {
+function LoadPicker({
+  m,
+  options,
+  onPick,
+  onOne,
+  onClose,
+}: {
+  m: MachineInstance;
+  options: Array<[string, number]>;
+  onPick: (id: string) => void;
+  onOne: (id: string) => void;
+  onClose: () => void;
+}) {
   const [q, setQ] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -37,11 +49,16 @@ function LoadPicker({ m, options, onPick, onClose }: { m: MachineInstance; optio
         <div key={slot} class="pick-group">
           <div class="muted tiny">{SLOT_LABEL[slot]}</div>
           {items.map(([id, n]) => (
-            <button key={id} class="pick" onClick={() => onPick(id)}>
-              <Icon item={id} size={18} />
-              <span class="pick-name">{getItem(id).name}</span>
-              <span class="muted tiny">{fmt(n)}</span>
-            </button>
+            <div key={id} class="pick-row">
+              <button class="pick" title={`Load as many ${getItem(id).name} as fit`} onClick={() => onPick(id)}>
+                <Icon item={id} size={18} />
+                <span class="pick-name">{getItem(id).name}</span>
+                <span class="muted tiny">{fmt(n)}</span>
+              </button>
+              <button class="btn tiny one" title={`Load just 1 ${getItem(id).name}`} aria-label={`Load 1 ${getItem(id).name}`} onClick={() => onOne(id)}>
+                +1
+              </button>
+            </div>
           ))}
         </div>
       ))}
@@ -110,6 +127,7 @@ function MachineCard({ store, state, m }: { store: GameStore; state: GameState; 
     );
   const quick = options.slice(0, 5);
   const loadAll = (item: string) => store.dispatch({ t: 'load', uid: m.uid, item, n: BALANCE.queuePerSlot * Math.max(1, def.slots) });
+  const loadOne = (item: string) => store.dispatch({ t: 'load', uid: m.uid, item, n: 1 });
 
   return (
     <article
@@ -150,7 +168,16 @@ function MachineCard({ store, state, m }: { store: GameStore; state: GameState; 
         <div class="load-row">
           <span class="muted small">Load:</span>
           {quick.map(([id, n]) => (
-            <button key={id} class="load-btn" title={`Load ${getItem(id).name} (${slotFor(m, id)})`} onClick={() => loadAll(id)}>
+            <button
+              key={id}
+              class="load-btn"
+              title={`${getItem(id).name} (${slotFor(m, id)}) · click: load a stack · right-click or Shift-click: load 1`}
+              onClick={(e) => ((e as MouseEvent).shiftKey ? loadOne(id) : loadAll(id))}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                loadOne(id);
+              }}
+            >
               <Icon item={id} size={18} />
               <span class="count">{fmt(n)}</span>
             </button>
@@ -173,6 +200,7 @@ function MachineCard({ store, state, m }: { store: GameStore; state: GameState; 
             loadAll(id);
             setPicking(false);
           }}
+          onOne={loadOne}
           onClose={() => setPicking(false)}
         />
       )}

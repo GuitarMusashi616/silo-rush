@@ -57,8 +57,25 @@ export function Inventory({
     else onSelect(item);
   }
 
+  const equipped = Object.values(state.equipped).filter((t): t is NonNullable<typeof t> => !!t);
+
   return (
     <Panel title="Storage" class="inventory" extra={<span class="muted small">{items.length} kinds</span>}>
+      {equipped.length > 0 && (
+        <div class="equipped-row">
+          <span class="muted tiny">Equipped:</span>
+          {equipped.map((t) => {
+            const tool = getItem(t.item).tool!;
+            const left = tool.durability - t.damage;
+            return (
+              <span key={t.item} class="slot equipped" title={`${getItem(t.item).name} · ${left}/${tool.durability} uses left`}>
+                <Icon item={t.item} size={26} />
+                <Durability max={tool.durability} damage={t.damage} />
+              </span>
+            );
+          })}
+        </div>
+      )}
       <div class="inv-grid" data-inv-panel>
         {items.length === 0 && <p class="muted">Empty. Start clicking!</p>}
         {items.map(([item, n]) => {
@@ -81,6 +98,7 @@ export function Inventory({
             >
               <Icon item={item} size={30} />
               <span class="count">{fmt(n)}</span>
+              {def.tool && <Durability max={def.tool.durability} damage={state.wear[`equipped:${item}`] ?? 0} />}
             </button>
           );
         })}
@@ -113,5 +131,17 @@ export function Inventory({
       </div>
       <p class="muted small">Click a tool to equip, a machine to place it, anything else for its recipes. Right-click: what it's used in.</p>
     </Panel>
+  );
+}
+
+/** Minecraft-style wear bar: green when fresh, through yellow to red. */
+function Durability({ max, damage }: { max: number; damage: number }) {
+  const left = Math.max(0, max - damage);
+  const frac = max > 0 ? left / max : 0;
+  const hue = Math.round(frac * 120);
+  return (
+    <span class="dura" title={`Durability ${left}/${max}`} aria-label={`Durability ${left} of ${max}`}>
+      <span class="dura-fill" style={{ width: `${Math.max(4, frac * 100)}%`, background: `hsl(${hue} 80% 50%)` }} />
+    </span>
   );
 }

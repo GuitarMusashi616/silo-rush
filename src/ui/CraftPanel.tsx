@@ -239,44 +239,6 @@ export function RecipeGrid({ recipe, animate = false }: { recipe: CraftRecipe; a
   );
 }
 
-// ── Craftable now ───────────────────────────────────────────────────────────
-
-export function CraftableList({ store, state, focus }: { store: GameStore; state: GameState; focus: Set<string> }) {
-  const [showAll, setShowAll] = useState(false);
-  const list = CRAFT_RECIPES.map((r) => ({ r, check: checkCraft(state, r) }))
-    .filter((x) => x.check.max > 0)
-    .sort((a, b) => Number(focus.has(b.r.out.item)) - Number(focus.has(a.r.out.item)) || rank(a.r) - rank(b.r));
-  const shown = showAll ? list : list.slice(0, 14);
-  return (
-    <Panel title="Craft now" class="craftable" extra={<span class="muted small">{list.length} recipes · Shift = max</span>}>
-      {list.length === 0 && <p class="muted">Nothing craftable yet. Gather logs in Harvesting.</p>}
-      <ul class="craft-list">
-        {shown.map(({ r, check }) => (
-          <li key={r.id} class={focus.has(r.out.item) ? 'focus' : ''}>
-            <Icon item={r.out.item} size={22} />
-            <span class="craft-name" title={ingredients(r).map((i) => `${i.n} ${getItem(i.item).name}`).join(', ')}>
-              {getItem(r.out.item).name}
-              {r.out.n > 1 ? ` ×${r.out.n}` : ''}
-            </span>
-            <span class="muted tiny">max {check.max}</span>
-            <button
-              class="btn small"
-              onClick={(e) => store.dispatch({ t: 'craft', recipe: r.id, times: (e as MouseEvent).shiftKey ? check.max : 1 })}
-            >
-              Craft
-            </button>
-          </li>
-        ))}
-      </ul>
-      {list.length > 14 && (
-        <button class="btn tiny" onClick={() => setShowAll(!showAll)}>
-          {showAll ? 'Show fewer' : `Show all ${list.length}`}
-        </button>
-      )}
-    </Panel>
-  );
-}
-
 const CAT_RANK: Record<string, number> = { launcher: 0, missile: 1, explosive: 2, defense: 3, machine: 4, generator: 5, storage: 6, tool: 7, component: 8 };
 function rank(r: CraftRecipe): number {
   return CAT_RANK[getItem(r.out.item).category] ?? 20;
@@ -326,6 +288,7 @@ export function RecipeBook({
   onSelect,
   usesOf,
   setUsesOf,
+  focus,
 }: {
   store: GameStore;
   state: GameState;
@@ -334,10 +297,12 @@ export function RecipeBook({
   /** When set, the list shows only recipes that use this item. */
   usesOf: string | null;
   setUsesOf: (i: string | null) => void;
+  /** Items the current goal still needs: listed first among craftable recipes. */
+  focus: Set<string>;
 }) {
   const [tab, setTab] = useState('all');
   const [q, setQ] = useState('');
-  const [onlyCraftable, setOnlyCraftable] = useState(false);
+  const [onlyCraftable, setOnlyCraftable] = useState(true);
   const [limit, setLimit] = useState(PAGE);
   const marks = useBookmarks();
   const tabs: BookTab[] = useMemo(
@@ -349,6 +314,7 @@ export function RecipeBook({
   useEffect(() => {
     if (usesOf) {
       setTab('all');
+      setOnlyCraftable(false);
       setLimit(PAGE);
     }
   }, [usesOf]);
@@ -363,7 +329,11 @@ export function RecipeBook({
     if (!s) return list;
     return list.filter((e) => getItem(e.out).name.toLowerCase().includes(s) || e.inputs.some((i) => getItem(i).name.toLowerCase().includes(s)));
   }, [tab, q, tabEntries]);
-  const shown = onlyCraftable ? filtered.filter((e) => e.kind === 'craft' && checkCraft(state, e.recipe).max > 0) : filtered;
+  const shown = onlyCraftable
+    ? filtered
+        .filter((e) => e.kind === 'craft' && checkCraft(state, e.recipe).max > 0)
+        .sort((a, b) => Number(focus.has(b.out)) - Number(focus.has(a.out)) || (a.kind === 'craft' && b.kind === 'craft' ? rank(a.recipe) - rank(b.recipe) : 0))
+    : filtered;
 
   const pickTab = (id: string) => {
     setTab(id);
@@ -395,6 +365,7 @@ export function RecipeBook({
           <input type="checkbox" checked={onlyCraftable} onChange={(e) => setOnlyCraftable(e.currentTarget.checked)} />
           Craftable now
         </label>
+        {onlyCraftable && <span class="muted tiny">Shift-click Craft = max</span>}
       </div>
       {selected && ITEMS.has(selected) && <ItemDetail store={store} state={state} id={selected} onSelect={onSelect} onUses={setUsesOf} />}
       {usesOf && (
@@ -412,10 +383,18 @@ export function RecipeBook({
           <BookRow key={e.key} e={e} store={store} state={state} active={e.out === selected} onSelect={onSelect} marked={marks.has(e.key)} />
         ))}
       </ul>
-      {shown.length === 0 && tab === 'bookmarks' && !usesOf && !q && (
+      {shown.length === 0 && onlyCraftable && (
+        <p class="muted small">
+          Nothing {tab === 'all' && !q && !usesOf ? '' : 'here '}can be crafted from what's in storage.{' '}
+          <button class="link" onClick={() => setOnlyCraftable(false)}>
+            Show all recipes
+          </button>
+        </p>
+      )}
+      {shown.length === 0 && !onlyCraftable && tab === 'bookmarks' && !usesOf && !q && (
         <p class="muted small">No bookmarks yet. Click ☆ on any recipe to keep it here.</p>
       )}
-      {shown.length === 0 && (tab !== 'bookmarks' || usesOf || q) && <p class="muted small">{usesOf ? `Nothing uses ${getItem(usesOf).name}${tab !== 'all' ? ' in this tab' : ''}.` : 'No recipes match.'}</p>}
+      {shown.length === 0 && !onlyCraftable && (tab !== 'bookmarks' || usesOf || q) && <p class="muted small">{usesOf ? `Nothing uses ${getItem(usesOf).name}${tab !== 'all' ? ' in this tab' : ''}.` : 'No recipes match.'}</p>}
       {shown.length > limit && (
         <button class="btn tiny" onClick={() => setLimit(limit + PAGE * 2)}>
           Show more ({shown.length - limit} left)

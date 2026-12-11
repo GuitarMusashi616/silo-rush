@@ -3,7 +3,7 @@ import { CONTEXTS } from '../data/gathering';
 import { GOALS } from '../data/goals';
 import { requirementTree, type ReqNode } from '../core/planner';
 import type { ContextId } from '../core/types';
-import { CraftableList, GoalsPanel, RecipeBook, Workbench, type LastCraft } from './CraftPanel';
+import { GoalsPanel, RecipeBook, Workbench, type LastCraft } from './CraftPanel';
 import { fmtTime } from './format';
 import { initFx } from './fx';
 import { GatherPanel } from './GatherPanel';
@@ -95,7 +95,7 @@ export function App({ store }: { store: GameStore }) {
     };
   }, [store]);
 
-  // Items in the current goal's tree float to the top of "Craft now".
+  // Items in the current goal's tree float to the top of the craftable recipes.
   const goal = GOALS.find((g) => g.id === pinned) ?? GOALS.find((g) => state.splits[g.id] === undefined);
   const focus = useMemo(() => {
     const set = new Set<string>();
@@ -140,8 +140,7 @@ export function App({ store }: { store: GameStore }) {
         </div>
         <div class="col col-right">
           <GoalsPanel store={store} state={state} pinned={pinned} setPinned={setPinned} onSelect={showRecipes} />
-          <CraftableList store={store} state={state} focus={focus} />
-          <RecipeBook store={store} state={state} selected={selected} onSelect={setSelected} usesOf={usesOf} setUsesOf={setUsesOf} />
+          <RecipeBook store={store} state={state} selected={selected} onSelect={setSelected} usesOf={usesOf} setUsesOf={setUsesOf} focus={focus} />
         </div>
       </main>
       <StatusBar state={state} />
