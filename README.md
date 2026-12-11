@@ -1,8 +1,29 @@
 # Silo Rush
 
+**[▶ Play Silo Rush](https://guitarmusashi616.github.io/silo-rush/)**: runs in the browser, nothing to install.
+
 A browser clicker/automation race inspired by Minecraft tech modpacks: gather
-resources, climb the Mekanism-style power and ore-processing ladder, and be the
-first to build a missile. Static site, made for GitHub Pages.
+resources, climb the Mekanism-style power and ore-processing ladder, build
+missile launchers, and flatten the rival's base before it flattens yours.
+
+## How to play
+
+- **Gather:** click the target (or hold **Space**) to mine, chop, hunt and
+  fish. Keys **1–5** switch between gathering areas. Better tools reach
+  better zones.
+- **Craft:** use the recipe book (starts on "Craftable now"), or craft by hand
+  on the workbench: drag items from Storage into the 3×3 grid and press
+  Craft. Click an ingredient in a recipe to jump to its recipe.
+- **Machines:** place a furnace, then Mekanism machines and generators. Load
+  them with the Load buttons, the ＋ list, or by dragging a stack onto them
+  (hold Shift for half). Right-click a Load button to add one item.
+- **Fight:** assemble a launcher (platform, frame, control panel), arm it
+  with a missile and fire. Radar, anti-ballistic missiles, the EMP Tower and
+  a forcefield keep you alive.
+- **Storage:** right-click an item to see what it is used in; drag it to the
+  bin to throw it away (with undo).
+
+Progress saves in your browser automatically.
 
 ## Run it
 
@@ -13,8 +34,8 @@ npm test         # data validation + simulation tests
 npm run build    # static build in dist/
 ```
 
-Pushing to `main` deploys to GitHub Pages through `.github/workflows/deploy.yml`
-(set Settings → Pages → Source to "GitHub Actions").
+Every push to `main` is tested, built and deployed to GitHub Pages by
+`.github/workflows/deploy.yml`.
 
 ## Layout
 
@@ -29,7 +50,8 @@ Pushing to `main` deploys to GitHub Pages through `.github/workflows/deploy.yml`
 
 ## Status
 
-Done: gathering with tools and durability, crafting (2×2 / 3×3), furnace and
+Done: gathering with tools and durability, crafting (2×2 / 3×3, by recipe or
+by hand on the workbench), furnace and
 Mekanism machines, factories, generators, energy cubes, brownouts, speed and
 energy upgrades, auto-feed via the Logistical Sorter, the Nether portal unlock,
 the goal tree with next-step hints, the recipe book and crafting animations.
