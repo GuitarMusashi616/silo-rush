@@ -130,3 +130,73 @@ function wearTool(state: GameState, tool: ItemId, uses: number): void {
   if (wear > 0 && (state.inv[tool] ?? 0) > 0) state.wear[tool] = wear;
   else delete state.wear[tool];
 }
+
+// ── Manual crafting grid ────────────────────────────────────────────────────
+
+/** A recipe laid out on the 3×3 grid (row-major, null = empty). Null for structures. */
+export function gridPattern(recipe: CraftRecipe): Array<ItemId | null> | null {
+  if (recipe.structure) return null;
+  const cells: Array<ItemId | null> = Array(9).fill(null);
+  if (recipe.shape && recipe.key) {
+    recipe.shape.forEach((row, r) => [...row].forEach((ch, c) => (cells[r * 3 + c] = ch === ' ' ? null : recipe.key![ch]!)));
+  } else if (recipe.shapeless) {
+    recipe.shapeless.forEach((item, i) => (cells[i] = item));
+  }
+  return cells;
+}
+
+/** The filled part of a grid, trimmed to its bounding box, as a lookup key. */
+function shapeKey(rows: Array<Array<ItemId | null>>): string | null {
+  const filled = (r: number, c: number) => rows[r]?.[c] != null;
+  const h = rows.length;
+  const w = Math.max(0, ...rows.map((r) => r.length));
+  let top = h,
+    bottom = -1,
+    left = w,
+    right = -1;
+  for (let r = 0; r < h; r++)
+    for (let c = 0; c < w; c++)
+      if (filled(r, c)) {
+        top = Math.min(top, r);
+        bottom = Math.max(bottom, r);
+        left = Math.min(left, c);
+        right = Math.max(right, c);
+      }
+  if (bottom < 0) return null;
+  const out: string[] = [];
+  for (let r = top; r <= bottom; r++) {
+    const row: string[] = [];
+    for (let c = left; c <= right; c++) row.push(rows[r]?.[c] ?? '_');
+    out.push(row.join(','));
+  }
+  return out.join('/');
+}
+
+function shapelessKey(items: ItemId[]): string {
+  return `S:${[...items].sort().join(',')}`;
+}
+
+const GRID_INDEX: Map<string, CraftRecipe> = (() => {
+  const index = new Map<string, CraftRecipe>();
+  const put = (k: string | null, r: CraftRecipe) => {
+    if (k && !index.has(k)) index.set(k, r);
+  };
+  for (const r of CRAFT_RECIPES) {
+    if (r.shape && r.key) {
+      const rows = r.shape.map((row) => [...row].map((ch) => (ch === ' ' ? null : r.key![ch]!)));
+      put(shapeKey(rows), r);
+      put(shapeKey(rows.map((row) => [...row].reverse())), r); // mirrored, as in Minecraft
+    } else if (r.shapeless) {
+      put(shapelessKey(r.shapeless), r);
+    }
+  }
+  return index;
+})();
+
+/** The recipe a hand-filled 3×3 grid makes, if any. Shaped recipes may sit anywhere and be mirrored. */
+export function matchGrid(grid: ReadonlyArray<ItemId | null>): CraftRecipe | null {
+  const rows = [0, 1, 2].map((r) => grid.slice(r * 3, r * 3 + 3).map((x) => x ?? null));
+  const key = shapeKey(rows);
+  if (!key) return null;
+  return GRID_INDEX.get(key) ?? GRID_INDEX.get(shapelessKey(grid.filter((x): x is ItemId => !!x))) ?? null;
+}

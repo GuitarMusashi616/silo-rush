@@ -3,17 +3,38 @@ import { COMBAT } from '../data/combat';
 import { getItem } from '../data/items';
 import { getMachine, MACHINES } from '../data/machines';
 import { MACHINE_RECIPE_BY_ID } from '../core/crafting';
-import { findRecipe, isDay, opTime, slotFor, slotUsage } from '../core/machines';
+import { findRecipe, infuseSources, isDay, opTime, slotFor, slotUsage } from '../core/machines';
 import type { GameState, MachineInstance } from '../core/state';
+import type { MachineDef, MachineRecipe } from '../core/types';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Bar, Icon, Panel } from './common';
+import { Bar, Icon, infuseFrom, Panel } from './common';
 import { dragged, dropped } from './drag';
 import { fmt } from './format';
 import type { GameStore } from './store';
 
 const PROCESS_RECIPE = (id: string) => MACHINE_RECIPE_BY_ID.get(id);
 
-const SLOT_ORDER: Record<'input' | 'fuel' | 'infuse', number> = { input: 0, infuse: 1, fuel: 2 };
+const ORE_BONUS: Record<string, number> = { iron_ore: 60, osmium_ore: 60, copper_ore: 50, tin_ore: 50, gold_ore: 30 };
+const FUEL_SCORE: Record<string, number> = { coal: 500, charcoal: 480, planks: 150, log: 140, stick: 60, sapling: 20 };
+
+/** How worth suggesting an item is for a machine. Below 100 = junk, only in the full list. */
+function loadScore(m: MachineInstance, def: MachineDef, id: string, focus: Set<string>): number {
+  const slot = slotFor(m, id);
+  const item = getItem(id);
+  if (slot === 'fuel') return def.genKind === 'bio' ? 500 : (FUEL_SCORE[id] ?? 40);
+  if (slot === 'infuse') {
+    const feed = m.input?.item ?? m.feedItem;
+    const wanted = feed ? findRecipe(def, feed)?.infuse?.type : undefined;
+    return item.infuse?.type === wanted ? 800 : 300;
+  }
+  const recipe = findRecipe(def, id, m.infuse?.type);
+  let score = recipe && focus.has(recipe.out.item) ? 1000 : 0;
+  if (item.category === 'ore') score += 600 + (ORE_BONUS[id] ?? 20);
+  else if (item.category === 'dust') score += 400;
+  else if (def.process !== 'smelting') score += 300; // every Mekanism recipe input has a purpose
+  else score += 50; // cobblestone, sand, logs...: fine to smelt, not worth a button
+  return score;
+}
 const SLOT_LABEL: Record<'input' | 'fuel' | 'infuse', string> = { input: 'Process', infuse: 'Infuse', fuel: 'Fuel' };
 
 /** Every item in storage that fits the machine, grouped by slot, with search. */
@@ -79,7 +100,7 @@ const STATUS: Record<MachineInstance['status'], [string, string]> = {
   offline: ['Offline', 'bad'],
 };
 
-export function MachinesPanel({ store, state }: { store: GameStore; state: GameState }) {
+export function MachinesPanel({ store, state, focus }: { store: GameStore; state: GameState; focus: Set<string> }) {
   const placeable = Object.entries(state.inv).filter(([id, n]) => n > 0 && MACHINES.has(id));
   return (
     <Panel title="Base" class="machines">
@@ -104,7 +125,7 @@ export function MachinesPanel({ store, state }: { store: GameStore; state: GameS
       ) : (
         <div class="machine-grid">
           {state.machines.map((m) => (
-            <MachineCard key={m.uid} store={store} state={state} m={m} />
+            <MachineCard key={m.uid} store={store} state={state} m={m} focus={focus} />
           ))}
         </div>
       )}
@@ -112,32 +133,37 @@ export function MachinesPanel({ store, state }: { store: GameStore; state: GameS
   );
 }
 
-function MachineCard({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
+function MachineCard({ store, state, m, focus }: { store: GameStore; state: GameState; m: MachineInstance; focus: Set<string> }) {
   const def = getMachine(m.item)!;
   const [label, tone] = STATUS[m.status];
   const [picking, setPicking] = useState(false);
-  const [drop, setDrop] = useState<'' | 'ok' | 'bad'>('');
-  // Everything in storage that fits this machine: its current input first, then
-  // inputs before infuse and fuel, then bigger stacks.
+  const [drop, setDrop] = useState<'' | 'ok' | 'half' | 'bad'>('');
+  // Everything in storage that fits this machine, most useful first. The order
+  // never depends on stack sizes or what was loaded last, so buttons don't jump.
   const options = Object.entries(state.inv)
     .filter(([id, n]) => n > 0 && slotFor(m, id) !== null)
-    .sort(
-      ([a, na], [b, nb]) =>
-        Number(b === m.feedItem) - Number(a === m.feedItem) || SLOT_ORDER[slotFor(m, a)!] - SLOT_ORDER[slotFor(m, b)!] || nb - na,
-    );
-  const quick = options.slice(0, 5);
+    .map(([id, n]) => ({ id, n, slot: slotFor(m, id)!, score: loadScore(m, def, id, focus) }))
+    .sort((a, b) => b.score - a.score || getItem(a.id).name.localeCompare(getItem(b.id).name))
+    .map((o) => [o.id, o.n, o.slot, o.score] as const);
+  // Suggestions: the best few inputs plus the best fuel/infuse, skipping junk.
+  const burns = def.burnsFuel || def.genKind === 'burn' || def.genKind === 'bio' || def.process === 'infusing';
+  const useful = options.filter(([, , , score]) => score >= 100);
+  const quickInputs = useful.filter(([, , slot]) => slot === 'input').slice(0, burns ? 3 : 5);
+  const quickExtra = useful.filter(([, , slot]) => slot !== 'input').slice(0, burns ? 2 : 0);
+  const quick = [...quickInputs, ...quickExtra].map(([id, n]) => [id, n] as [string, number]);
+  const pickList = options.map(([id, n]) => [id, n] as [string, number]);
   const loadAll = (item: string) => store.dispatch({ t: 'load', uid: m.uid, item, n: BALANCE.queuePerSlot * Math.max(1, def.slots) });
   const loadOne = (item: string) => store.dispatch({ t: 'load', uid: m.uid, item, n: 1 });
 
   return (
     <article
-      class={`machine kind-${def.kind} ${drop ? `drop-${drop}` : ''}`}
+      class={`machine kind-${def.kind} tone-${def.kind === 'storage' || def.kind === 'logistics' ? 'none' : tone} ${drop ? `drop-${drop}` : ''}`}
       data-machine={m.uid}
       onDragOver={(e) => {
         const item = dragged(e);
         if (!item) return;
         e.preventDefault();
-        setDrop(slotFor(m, item) ? 'ok' : 'bad');
+        setDrop(slotFor(m, item) ? (e.shiftKey ? 'half' : 'ok') : 'bad');
       }}
       onDragLeave={(e) => {
         if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDrop('');
@@ -146,7 +172,10 @@ function MachineCard({ store, state, m }: { store: GameStore; state: GameState; 
         e.preventDefault();
         setDrop('');
         const item = dropped(e);
-        if (item) loadAll(item);
+        if (!item) return;
+        // Shift while dropping = half the stack (at least 1).
+        if (e.shiftKey) store.dispatch({ t: 'load', uid: m.uid, item, n: Math.max(1, Math.floor((state.inv[item] ?? 0) / 2)) });
+        else loadAll(item);
       }}
     >
       <header class="machine-head">
@@ -157,6 +186,7 @@ function MachineCard({ store, state, m }: { store: GameStore; state: GameState; 
           ✕
         </button>
       </header>
+      <ActivityBar m={m} def={def} />
 
       {def.kind === 'processor' && <ProcessorBody store={store} state={state} m={m} />}
       {def.kind === 'generator' && <GeneratorBody store={store} state={state} m={m} />}
@@ -195,7 +225,7 @@ function MachineCard({ store, state, m }: { store: GameStore; state: GameState; 
       {picking && options.length > 0 && (
         <LoadPicker
           m={m}
-          options={options}
+          options={pickList}
           onPick={(id) => {
             loadAll(id);
             setPicking(false);
@@ -244,7 +274,8 @@ function MachineCard({ store, state, m }: { store: GameStore; state: GameState; 
 
 function ProcessorBody({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
   const def = getMachine(m.item)!;
-  const shown = m.input?.item ?? m.slots.find((s) => s.item)?.item ?? m.feedItem;
+  // Only show an output while something is loaded: an empty machine has an empty output.
+  const shown = m.input?.item ?? m.slots.find((s) => s.item)?.item;
   const running = m.slots.find((s) => s.recipe)?.recipe;
   const recipe = (running ? PROCESS_RECIPE(running) : undefined) ?? (shown ? findRecipe(def, shown, m.infuse?.type) : undefined);
   const working = m.slots.filter((s) => s.item).length;
@@ -294,12 +325,7 @@ function ProcessorBody({ store, state, m }: { store: GameStore; state: GameState
           <FuelStack store={store} m={m} empty="no fuel" />
         </div>
       )}
-      {def.process === 'infusing' && (
-        <div class="sub-row">
-          <span class="small">{m.infuse ? m.infuse.type : 'infuse'}</span>
-          <Bar value={m.infuse?.amount ?? 0} max={BALANCE.infuseCapacity} kind={`infuse-${m.infuse?.type ?? 'none'}`} label={`${m.infuse?.amount ?? 0}`} />
-        </div>
-      )}
+      {def.process === 'infusing' && <InfuseRow store={store} state={state} m={m} />}
       {def.usage > 0 && (
         <div class="muted tiny">
           ⚡ {working > 0 ? `${fmt(working * slotUsage(def, m))} J/t` : `${fmt(slotUsage(def, m))} J/t per op`}
@@ -407,5 +433,83 @@ function FuelStack({ store, m, empty }: { store: GameStore; m: MachineInstance; 
         ⏏ Eject
       </button>
     </span>
+  );
+}
+
+/** The infuser's infuse tank: what it holds, a Dump button, and what the current input needs. */
+function InfuseRow({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
+  const def = getMachine(m.item)!;
+  const feed = m.input?.item ?? m.slots.find((s) => s.item)?.item ?? null;
+  // What the loaded item could be infused with; the first is what the machine will pick.
+  const options = feed ? [findRecipe(def, feed, m.infuse?.type), findRecipe(def, feed)].filter((r): r is MachineRecipe => !!r?.infuse) : [];
+  const need = options[0]?.infuse;
+  const holds = m.infuse && m.infuse.amount > 0 ? m.infuse : null;
+  const short = need && (!holds || holds.type !== need.type || holds.amount < need.amount);
+  const src = holds ? infuseSources(holds.type)[0] : undefined;
+  const back = src && holds ? Math.floor(holds.amount / src.amount) : 0;
+  const loadable = need ? infuseSources(need.type).filter((s) => (state.inv[s.item] ?? 0) > 0) : [];
+  return (
+    <>
+      <div class="sub-row">
+        <span class="small" title={holds ? `${holds.type}, from ${infuseFrom(holds.type)}` : 'Infuse tank'}>
+          {holds ? holds.type : 'infuse'}
+        </span>
+        <Bar value={holds?.amount ?? 0} max={BALANCE.infuseCapacity} kind={`infuse-${holds?.type ?? 'none'}`} label={`${holds?.amount ?? 0}`} />
+        {holds && (
+          <button
+            class="btn tiny eject"
+            title={back > 0 ? `Empty the tank: ${back} ${getItem(src!.item).name} back to storage${holds.amount % src!.amount ? ' (the leftover bit is lost)' : ''}` : 'Empty the tank (too little to give an item back)'}
+            onClick={() => store.dispatch({ t: 'unload', uid: m.uid, slot: 'infuse' })}
+          >
+            ⏏ Dump
+          </button>
+        )}
+      </div>
+      {short && need && (
+        <div class="infuse-need">
+          <span class="need tiny">
+            {getItem(feed!).name} needs {need.type}
+            {holds && holds.type !== need.type ? ` (tank holds ${holds.type}: dump it first)` : ''}: load {infuseFrom(need.type)}
+          </span>
+          {(!holds || holds.type === need.type) &&
+            loadable.slice(0, 2).map((s) => (
+              <button
+                key={s.item}
+                class="load-btn"
+                title={`Load ${getItem(s.item).name} as ${need.type}`}
+                onClick={() => store.dispatch({ t: 'load', uid: m.uid, item: s.item, n: 16, slot: 'infuse' })}
+              >
+                <Icon item={s.item} size={18} />
+                <span class="count">{fmt(state.inv[s.item] ?? 0)}</span>
+              </button>
+            ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A strip under the machine's name: moving green while it works, red or grey when it has stopped. */
+function ActivityBar({ m, def }: { m: MachineInstance; def: MachineDef }) {
+  if (def.kind === 'storage' || def.kind === 'logistics') return null;
+  const [label, tone] = STATUS[m.status];
+  const on = m.status === 'running' || m.status === 'charging' || m.status === 'ready';
+  let frac = 1;
+  if (def.kind === 'processor') frac = Math.max(0, ...m.slots.map((s) => (s.required ? s.progress / s.required : 0)));
+  else if (def.kind === 'generator' && (def.genKind === 'burn' || def.genKind === 'bio')) frac = m.burnTotal ? m.burnLeft / m.burnTotal : 0;
+  else if (def.kind === 'defense' && def.capacity) frac = def.defense === 'emp' ? m.charge / def.capacity : 1;
+  const pct = Math.round(Math.min(1, Math.max(0, frac)) * 100);
+  return (
+    <div
+      class={`activity ${on ? 'on' : 'off'} tone-${tone}`}
+      role="progressbar"
+      aria-label={`${getItem(m.item).name}: ${label}`}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={on ? pct : 0}
+      title={on ? `${label} · ${pct}%` : `Stopped: ${label}`}
+    >
+      <div class="activity-fill" style={{ width: on ? `${Math.max(pct, 4)}%` : '100%' }} />
+    </div>
   );
 }

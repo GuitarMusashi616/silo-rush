@@ -9,6 +9,8 @@ import { initFx } from './fx';
 import { GatherPanel } from './GatherPanel';
 import { Inventory } from './Inventory';
 import { MachinesPanel } from './MachinesPanel';
+import { gridPattern, matchGrid, RECIPE_BY_ID } from '../core/crafting';
+import { getWorkbench, setWorkbench } from './workbench';
 import { StatusBar } from './StatusBar';
 import { useStore, type GameStore } from './store';
 import { GameOverDialog, NewGameDialog } from './Dialogs';
@@ -46,7 +48,12 @@ export function App({ store }: { store: GameStore }) {
     () =>
       store.onEvents((events) => {
         for (const e of events) {
-          if (e.type === 'crafted') setLastCraft((prev) => ({ recipe: e.recipe, times: e.times, nonce: (prev?.nonce ?? 0) + 1 }));
+          if (e.type !== 'crafted') continue;
+          // Show what was just crafted on the workbench (unless it is already laid out there).
+          const r = RECIPE_BY_ID.get(e.recipe);
+          const pattern = r ? gridPattern(r) : null;
+          if (pattern && matchGrid(getWorkbench())?.id !== e.recipe) setWorkbench(pattern);
+          setLastCraft((prev) => ({ recipe: e.recipe, times: e.times, nonce: (prev?.nonce ?? 0) + 1 }));
         }
       }),
     [store],
@@ -135,8 +142,8 @@ export function App({ store }: { store: GameStore }) {
         </div>
         <div class="col col-mid">
           <WarRoom store={store} state={state} />
-          <MachinesPanel store={store} state={state} />
-          <Workbench last={lastCraft} state={state} />
+          <MachinesPanel store={store} state={state} focus={focus} />
+          <Workbench store={store} state={state} last={lastCraft} />
         </div>
         <div class="col col-right">
           <GoalsPanel store={store} state={state} pinned={pinned} setPinned={setPinned} onSelect={showRecipes} />

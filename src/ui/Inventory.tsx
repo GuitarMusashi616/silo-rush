@@ -86,7 +86,7 @@ export function Inventory({
               key={item}
               class={`slot cat-${def.category}`}
               data-inv={item}
-              title={`${def.name} ×${n} · click: ${action} · right-click: uses · drag onto a machine to load it, or to the bin to throw away`}
+              title={`${def.name} ×${n} · click: ${action} · right-click: uses · drag onto a machine to load it (hold Shift for half), or to the bin to throw away`}
               draggable
               onDragStart={(e) => startDrag(e, item)}
               onDragEnd={endDrag}

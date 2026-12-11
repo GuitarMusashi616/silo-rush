@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { GOALS } from '../data/goals';
 import { getItem, ITEMS } from '../data/items';
 import { CRAFT_RECIPES, MACHINE_RECIPES } from '../data/recipes';
-import { checkCraft, ingredients, needsTable, PROCESSES_FOR, RECIPE_BY_ID, RECIPES_FOR } from '../core/crafting';
+import { checkCraft, gridPattern, ingredients, matchGrid, needsTable, PROCESSES_FOR, RECIPE_BY_ID, RECIPES_FOR } from '../core/crafting';
 import { completion, machinesFor, nextStep, requirementTree, sourcesFor, type ReqNode } from '../core/planner';
 import type { GameState } from '../core/state';
 import type { CraftRecipe, ItemId, MachineRecipe } from '../core/types';
-import { Icon, Panel, toolNeed } from './common';
+import { Icon, infuseFrom, Panel, toolNeed } from './common';
 import { fmt, fmtTime } from './format';
 import type { GameStore } from './store';
 import { toggleBookmark, useBookmarks } from './bookmarks';
+import { dragged, dropped } from './drag';
+import { EMPTY_GRID, setCell, setWorkbench, swapCells, useWorkbench } from './workbench';
 
 export interface LastCraft {
   recipe: string;
@@ -170,28 +172,155 @@ function TreeNode({ node, state, store, depth, onSelect }: { node: ReqNode; stat
 
 // ── Workbench (the crafting animation stage) ────────────────────────────────
 
-export function Workbench({ last, state }: { last: LastCraft | null; state: GameState }) {
-  const recipe = last ? RECIPE_BY_ID.get(last.recipe) : undefined;
-  return (
-    <Panel title="Workbench" class="workbench" extra={<span class="muted small">{state.inv['crafting_table'] ? '3×3' : '2×2 (no table)'}</span>}>
-      {recipe ? (
+const CELL_TYPE = 'application/x-silo-cell';
+
+export function Workbench({ store, state, last }: { store: GameStore; state: GameState; last: LastCraft | null }) {
+  const cells = useWorkbench();
+  const [sel, setSel] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  // A craft from anywhere plays its animation here for a moment.
+  const seen = useRef({ nonce: 0, at: 0 });
+  if (last && last.nonce !== seen.current.nonce) seen.current = { nonce: last.nonce, at: performance.now() };
+  const pending = !!last && performance.now() - seen.current.at < 1400;
+  const lastRecipe = last ? RECIPE_BY_ID.get(last.recipe) : undefined;
+
+  if (pending && lastRecipe?.structure) {
+    return (
+      <Panel title="Workbench" class="workbench">
         <div class="wb" key={last!.nonce}>
-          <RecipeGrid recipe={recipe} animate />
+          <RecipeGrid recipe={lastRecipe} animate />
           <span class="wb-arrow" aria-hidden="true">➜</span>
           <div class="wb-out pending" data-wb-out>
-            <Icon item={recipe.out.item} size={40} />
-            <span class="count">×{recipe.out.n * last!.times}</span>
+            <Icon item={lastRecipe.out.item} size={40} />
           </div>
         </div>
-      ) : (
-        <p class="muted">Craft anything and watch the ingredients come out of storage and into the grid.</p>
+      </Panel>
+    );
+  }
+
+  const recipe = matchGrid(cells);
+  const check = recipe ? checkCraft(state, recipe) : null;
+  const empty = cells.every((c) => !c);
+  const need = new Map<string, number>();
+  for (const c of cells) if (c) need.set(c, (need.get(c) ?? 0) + 1);
+  const short = (item: string) => (state.inv[item] ?? 0) < (need.get(item) ?? 0);
+  const times = pending && last ? last.times : 1;
+
+  const status = empty
+    ? 'Drag items from Storage into the grid, or press ⇩ Workbench on a recipe in the recipe book.'
+    : !recipe
+      ? 'No recipe matches this layout.'
+      : check!.max > 0
+        ? `Makes ${recipe.out.n} ${getItem(recipe.out.item).name}${check!.max > 1 ? ` · Shift-click Craft for all ${check!.max}` : ''}`
+        : (check!.blocker ?? 'Cannot craft');
+
+  const dropOn = (i: number, e: DragEvent) => {
+    e.preventDefault();
+    setOver(null);
+    const from = e.dataTransfer?.getData(CELL_TYPE);
+    if (from) swapCells(Number(from), i);
+    else {
+      const item = dropped(e);
+      if (item) setCell(i, item);
+    }
+  };
+
+  return (
+    <Panel
+      title="Workbench"
+      class="workbench"
+      extra={<span class="muted small">{state.inv['crafting_table'] ? '3×3' : '2×2 recipes only (no table)'}</span>}
+    >
+      <div class="wb">
+        <div class="grid3 manual" role="group" aria-label="Crafting grid">
+          {cells.map((item, i) => (
+            <button
+              key={i}
+              class={`cell ${item && pending ? 'pending' : ''} ${sel === i ? 'sel' : ''} ${over === i ? 'over' : ''} ${item && short(item) ? 'short' : ''}`}
+              data-wb-cell={item ? String(i) : undefined}
+              data-wb-item={item ?? undefined}
+              title={
+                item
+                  ? `${getItem(item).name}${short(item) ? ' (not enough in storage)' : ''} · drag or click to move · right-click to clear`
+                  : sel !== null
+                    ? 'Move here'
+                    : 'Drag an item here from Storage'
+              }
+              draggable={!!item}
+              onDragStart={(e) => {
+                e.dataTransfer?.setData(CELL_TYPE, String(i));
+                setSel(null);
+              }}
+              onDragOver={(e) => {
+                if (!dragged(e) && !e.dataTransfer?.types.includes(CELL_TYPE)) return;
+                e.preventDefault();
+                setOver(i);
+              }}
+              onDragLeave={() => setOver(null)}
+              onDrop={(e) => dropOn(i, e)}
+              onClick={() => {
+                if (sel === null) {
+                  if (item) setSel(i);
+                } else {
+                  swapCells(sel, i);
+                  setSel(null);
+                }
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setCell(i, null);
+                setSel(null);
+              }}
+            >
+              {item && <Icon item={item} size={26} />}
+            </button>
+          ))}
+        </div>
+        <span class="wb-arrow" aria-hidden="true">➜</span>
+        <div class={`wb-out ${pending ? 'pending' : ''} ${recipe ? '' : 'none'}`} data-wb-out>
+          {recipe && (
+            <>
+              <Icon item={recipe.out.item} size={40} />
+              <span class="count">×{recipe.out.n * times}</span>
+            </>
+          )}
+        </div>
+        <div class="wb-actions">
+          <button
+            class="btn primary"
+            disabled={!recipe || !check || check.max <= 0}
+            onClick={(e) => recipe && check && store.dispatch({ t: 'craft', recipe: recipe.id, times: (e as MouseEvent).shiftKey ? check.max : 1 })}
+          >
+            Craft
+          </button>
+          <button
+            class="btn small"
+            disabled={empty}
+            onClick={() => {
+              setWorkbench(EMPTY_GRID);
+              setSel(null);
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      </div>
+      {recipe?.tools && recipe.tools.length > 0 && (
+        <p class="muted tiny">
+          Also uses{' '}
+          {recipe.tools.map((t) => (
+            <Icon key={t} item={t} size={14} />
+          ))}{' '}
+          from storage (it loses durability).
+        </p>
       )}
+      <p class={`small ${recipe && check && check.max <= 0 ? 'need' : 'muted'}`}>{status}</p>
     </Panel>
   );
 }
 
 /** A 3×3 grid laid out exactly like the recipe. */
-export function RecipeGrid({ recipe, animate = false }: { recipe: CraftRecipe; animate?: boolean }) {
+export function RecipeGrid({ recipe, animate = false, onPick }: { recipe: CraftRecipe; animate?: boolean; onPick?: (item: string) => void }) {
   const cells: Array<string | null> = Array(9).fill(null);
   if (recipe.shape && recipe.key) {
     recipe.shape.forEach((row, r) => [...row].forEach((ch, c) => (cells[r * 3 + c] = ch === ' ' ? null : recipe.key![ch]!)));
@@ -218,14 +347,20 @@ export function RecipeGrid({ recipe, animate = false }: { recipe: CraftRecipe; a
   return (
     <div class="grid3">
       {cells.map((item, i) => (
-        <div
-          key={i}
-          class={`cell ${item && animate ? 'pending' : ''}`}
-          data-wb-cell={animate && item ? String(i) : undefined}
-          data-wb-item={animate && item ? item : undefined}
-        >
-          {item && <Icon item={item} size={26} />}
-        </div>
+        item && onPick ? (
+          <button key={i} class="cell pickable" title={`${getItem(item).name}: show its recipe`} onClick={() => onPick(item)}>
+            <Icon item={item} size={26} />
+          </button>
+        ) : (
+          <div
+            key={i}
+            class={`cell ${item && animate ? 'pending' : ''}`}
+            data-wb-cell={animate && item ? String(i) : undefined}
+            data-wb-item={animate && item ? item : undefined}
+          >
+            {item && <Icon item={item} size={26} />}
+          </div>
+        )
       ))}
       {(recipe.tools ?? []).length > 0 && (
         <div class="tools-used">
@@ -305,6 +440,26 @@ export function RecipeBook({
   const [onlyCraftable, setOnlyCraftable] = useState(true);
   const [limit, setLimit] = useState(PAGE);
   const marks = useBookmarks();
+  // Following an ingredient keeps a trail so you can jump back.
+  const [history, setHistory] = useState<string[]>([]);
+  const internal = useRef(false);
+  useEffect(() => {
+    if (!internal.current) setHistory([]);
+    internal.current = false;
+  }, [selected]);
+  const go = (item: string) => {
+    if (!selected || item === selected) return;
+    internal.current = true;
+    setHistory((h) => [...h, selected]);
+    onSelect(item);
+  };
+  const back = () => {
+    const prev = history[history.length - 1];
+    if (!prev) return;
+    internal.current = true;
+    setHistory((h) => h.slice(0, -1));
+    onSelect(prev);
+  };
   const tabs: BookTab[] = useMemo(
     () => [BOOK_TABS[0]!, { id: 'bookmarks', label: '★ Bookmarked', test: (e: BookEntry) => marks.has(e.key) }, ...BOOK_TABS.slice(1)],
     [marks],
@@ -367,7 +522,18 @@ export function RecipeBook({
         </label>
         {onlyCraftable && <span class="muted tiny">Shift-click Craft = max</span>}
       </div>
-      {selected && ITEMS.has(selected) && <ItemDetail store={store} state={state} id={selected} onSelect={onSelect} onUses={setUsesOf} />}
+      {selected && ITEMS.has(selected) && (
+        <ItemDetail
+          store={store}
+          state={state}
+          id={selected}
+          onSelect={onSelect}
+          onGo={go}
+          backTo={history[history.length - 1] ?? null}
+          onBack={back}
+          onUses={setUsesOf}
+        />
+      )}
       {usesOf && (
         <div class="uses-banner">
           <span>
@@ -428,7 +594,11 @@ function BookRow({ e, store, state, active, onSelect, marked }: { e: BookEntry; 
             <Icon item={r.in.item} size={18} />
             {r.in.n > 1 && <span class="tiny">×{r.in.n}</span>}
           </span>
-          {r.infuse && <span class={`infuse-chip infuse-${r.infuse.type}`}>+{r.infuse.amount} {r.infuse.type}</span>}
+          {r.infuse && (
+            <span class={`infuse-chip infuse-${r.infuse.type}`} title={`${r.infuse.amount} ${r.infuse.type}: load ${infuseFrom(r.infuse.type)} into the infuser`}>
+              +{r.infuse.type} ({infuseFrom(r.infuse.type)})
+            </span>
+          )}
           <span class="proc-verb">{PROCESS_VERB[r.process]} ➜</span>
           <Icon item={r.out.item} size={20} />
           <span class="book-row-name">
@@ -472,7 +642,26 @@ function BookRow({ e, store, state, active, onSelect, marked }: { e: BookEntry; 
   );
 }
 
-function ItemDetail({ store, state, id, onSelect, onUses }: { store: GameStore; state: GameState; id: string; onSelect: (i: string | null) => void; onUses: (i: string) => void }) {
+function ItemDetail({
+  store,
+  state,
+  id,
+  onSelect,
+  onGo,
+  backTo,
+  onBack,
+  onUses,
+}: {
+  store: GameStore;
+  state: GameState;
+  id: string;
+  onSelect: (i: string | null) => void;
+  /** Open another item's recipe, remembering this one for Back. */
+  onGo: (i: string) => void;
+  backTo: string | null;
+  onBack: () => void;
+  onUses: (i: string) => void;
+}) {
   const marks = useBookmarks();
   const item = getItem(id);
   const makes = RECIPES_FOR.get(id) ?? [];
@@ -481,6 +670,11 @@ function ItemDetail({ store, state, id, onSelect, onUses }: { store: GameStore; 
   const usedIn = [...new Set(ENTRIES.filter((e) => e.inputs.includes(id)).map((e) => e.out))];
   return (
     <div class="book-item">
+      {backTo && (
+        <button class="btn tiny back" onClick={onBack} title="Go back to the recipe you were looking at">
+          ← Back to <Icon item={backTo} size={14} /> {getItem(backTo).name}
+        </button>
+      )}
       <div class="book-title">
         <Icon item={item.id} size={36} />
         <div>
@@ -500,7 +694,7 @@ function ItemDetail({ store, state, id, onSelect, onUses }: { store: GameStore; 
         return (
           <div key={r.id} class="book-recipe">
             <Star entryKey={`c:${r.id}`} marked={marks.has(`c:${r.id}`)} name={item.name} />
-            <RecipeGrid recipe={r} />
+            <RecipeGrid recipe={r} onPick={onGo} />
             <span class="wb-arrow" aria-hidden="true">➜</span>
             <div class="book-out">
               <Icon item={r.out.item} size={30} />
@@ -509,6 +703,17 @@ function ItemDetail({ store, state, id, onSelect, onUses }: { store: GameStore; 
                 Craft
               </button>
               {!check.max && <span class="need small">{check.blocker}</span>}
+              <button
+                class="btn tiny"
+                title="Lay this recipe out on the workbench"
+                onClick={() => {
+                  const g = gridPattern(r);
+                  if (g) setWorkbench(g);
+                  document.querySelector('.workbench')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                }}
+              >
+                ⇩ Workbench
+              </button>
               {needsTable(r) && <span class="muted tiny">3×3</span>}
               {r.source === 'assumed' && <span class="muted tiny" title={r.note}>⚠ guessed recipe</span>}
               {r.note && r.source !== 'assumed' && <span class="muted tiny">{r.note}</span>}
@@ -519,8 +724,16 @@ function ItemDetail({ store, state, id, onSelect, onUses }: { store: GameStore; 
       {procs.map((p) => (
         <div key={p.id} class="book-proc">
           <Star entryKey={`p:${p.id}`} marked={marks.has(`p:${p.id}`)} name={item.name} />
-          <Icon item={p.in.item} size={24} /> ×{p.in.n}
-          {p.infuse && <span class="muted small"> + {p.infuse.amount} {p.infuse.type}</span>}
+          <button class="slot mini" title={`${getItem(p.in.item).name}: show its recipe`} onClick={() => onGo(p.in.item)}>
+            <Icon item={p.in.item} size={24} />
+          </button>{' '}
+          ×{p.in.n}
+          {p.infuse && (
+            <span class="muted small" title={`Load ${infuseFrom(p.infuse.type)} into the infuser for ${p.infuse.type}`}>
+              {' '}
+              + {p.infuse.amount} {p.infuse.type} (from {infuseFrom(p.infuse.type)})
+            </span>
+          )}
           <span class="wb-arrow">➜</span>
           <span class="muted small">{machinesFor(p.process).map((m) => getItem(m).name).slice(0, 2).join(' / ')}</span>
           <span class="wb-arrow">➜</span>
@@ -541,7 +754,7 @@ function ItemDetail({ store, state, id, onSelect, onUses }: { store: GameStore; 
         <div class="book-used">
           <span class="muted small">Used in:</span>
           {usedIn.slice(0, 30).map((u) => (
-            <button key={u} class="slot mini" onClick={() => onSelect(u)} title={getItem(u).name}>
+            <button key={u} class="slot mini" onClick={() => onGo(u)} title={getItem(u).name}>
               <Icon item={u} size={20} />
             </button>
           ))}

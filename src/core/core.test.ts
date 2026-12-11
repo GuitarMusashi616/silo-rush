@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkCraft, RECIPE_BY_ID, RECIPES_FOR } from './crafting';
+import { checkCraft, gridPattern, matchGrid, RECIPE_BY_ID, RECIPES_FOR } from './crafting';
 import { applyAction, step } from './game';
 import { add } from './inventory';
 import { nextStep, requirementTree } from './planner';
@@ -288,5 +288,40 @@ describe('throwing items away', () => {
     run(s, 201);
     applyAction(s, { t: 'untrash' });
     expect(s.inv['cobblestone']).toBe(25);
+  });
+});
+
+describe('manual crafting grid', () => {
+  const P = 'planks';
+  it('matches a shaped recipe anywhere on the grid', () => {
+    expect(matchGrid([P, P, null, P, P, null, null, null, null])?.out.item).toBe('crafting_table');
+    expect(matchGrid([null, null, null, null, P, P, null, P, P])?.out.item).toBe('crafting_table');
+  });
+  it('matches mirrored shapes and shapeless recipes', () => {
+    const axe = RECIPES_FOR.get('wooden_axe')![0]!;
+    const grid = gridPattern(axe)!;
+    const mirrored = [0, 1, 2].flatMap((r) => grid.slice(r * 3, r * 3 + 3).reverse());
+    expect(matchGrid(grid)?.id).toBe(axe.id);
+    expect(matchGrid(mirrored)?.out.item).toBe('wooden_axe');
+    expect(matchGrid([null, 'flint', null, 'iron_ingot', null, null, null, null, null])?.out.item).toBe('flint_and_steel');
+  });
+  it('rejects a wrong layout', () => {
+    expect(matchGrid([P, null, P, null, null, null, null, null, null])).toBeNull();
+    expect(matchGrid(Array(9).fill(null))).toBeNull();
+  });
+});
+
+describe('dumping infuse', () => {
+  it('returns infuse as its basic item', () => {
+    const s = createState(12);
+    add(s, 'metallurgic_infuser', 1);
+    add(s, 'redstone', 3);
+    applyAction(s, { t: 'place', item: 'metallurgic_infuser' });
+    const m = s.machines[0]!;
+    applyAction(s, { t: 'load', uid: m.uid, item: 'redstone', n: 3 });
+    expect(m.infuse).toEqual({ type: 'redstone', amount: 30 });
+    applyAction(s, { t: 'unload', uid: m.uid, slot: 'infuse' });
+    expect(m.infuse).toBeNull();
+    expect(s.inv['redstone']).toBe(3);
   });
 });

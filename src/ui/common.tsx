@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { getItem } from '../data/items';
 import { iconSvg } from './icons';
+import { infuseSources } from '../core/machines';
 
 export function Icon({ item, size = 28, title }: { item: string; size?: number; title?: string }) {
   return (
@@ -40,4 +41,12 @@ export const TIER_NAMES: Record<number, string> = { [-1]: 'Hands', 0: 'Wood', 1:
 export function toolNeed(kind: string, tier: number): string {
   const k = kind === 'rod' ? 'fishing rod' : kind;
   return tier <= -1 ? 'bare hands' : `${TIER_NAMES[tier] ?? `tier ${tier}`} ${k}`;
+}
+
+/** "Coal or Charcoal": the plain items that give an infuse type, for hints. */
+export function infuseFrom(type: string): string {
+  const names = infuseSources(type)
+    .slice(0, 2)
+    .map((s) => getItem(s.item).name);
+  return names.join(' or ') || type;
 }

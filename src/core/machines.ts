@@ -165,7 +165,7 @@ function cancelSlots(state: GameState, m: MachineInstance): Stack[] {
  * to storage. Outputs never wait in a machine: they go straight to storage.
  * Auto-feed is switched off so it doesn't immediately load them again.
  */
-export function unloadMachine(state: GameState, uid: number, slot: 'input' | 'fuel', events: GameEvent[]): void {
+export function unloadMachine(state: GameState, uid: number, slot: 'input' | 'fuel' | 'infuse', events: GameEvent[]): void {
   const m = state.machines.find((x) => x.uid === uid);
   if (!m) return;
   const back: Stack[] = [];
@@ -181,10 +181,20 @@ export function unloadMachine(state: GameState, uid: number, slot: 'input' | 'fu
       else back.push(s);
     }
     m.feedItem = null;
-  } else if (m.fuel) {
+  } else if (slot === 'fuel' && m.fuel) {
     add(state, m.fuel.item, m.fuel.n);
     back.push({ ...m.fuel });
     m.fuel = null;
+  } else if (slot === 'infuse' && m.infuse) {
+    // Infuse is stored as an amount, so it comes back as its basic item
+    // (Coal for carbon, Redstone for redstone...). A partial item is lost.
+    const src = infuseSources(m.infuse.type)[0];
+    const n = src ? Math.floor(m.infuse.amount / src.amount) : 0;
+    if (src && n > 0) {
+      add(state, src.item, n);
+      back.push({ item: src.item, n });
+    }
+    m.infuse = null;
   }
   if (!back.length) return;
   m.autoFeed = false;
@@ -473,4 +483,11 @@ export function refreshUnlocks(state: GameState, events: GameEvent[]): void {
   set('table', (state.inv['crafting_table'] ?? 0) > 0);
   set('nether', (state.inv['nether_portal'] ?? 0) > 0);
   set('autofeed', state.machines.some((m) => m.item === 'logistical_sorter'));
+}
+
+/** Items that supply an infuse type, smallest portion first (Coal before Enriched Carbon). */
+export function infuseSources(type: string): Array<{ item: ItemId; amount: number }> {
+  const list: Array<{ item: ItemId; amount: number }> = [];
+  for (const it of ITEMS.values()) if (it.infuse?.type === type) list.push({ item: it.id, amount: it.infuse.amount });
+  return list.sort((a, b) => a.amount - b.amount);
 }

@@ -1550,6 +1550,7 @@ button.silo-slot {
   flex: 1;
 }
 .machine.drop-ok,
+.machine.drop-half,
 .silo.drop-ok {
   border-color: var(--ok);
   box-shadow: 0 0 0 2px #3ad86a55;
@@ -1628,4 +1629,125 @@ button.link {
   color: var(--accent);
   text-decoration: underline;
   font: inherit;
+}
+
+/* ── Manual workbench ────────────────────────────────────────────────── */
+.grid3.manual {
+  grid-template-columns: repeat(3, 40px);
+  grid-auto-rows: 40px;
+}
+.grid3.manual .cell {
+  padding: 0;
+  cursor: pointer;
+}
+.grid3.manual .cell:hover {
+  border-color: #5a6270;
+}
+.grid3.manual .cell.sel {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px #f0a02055;
+}
+.grid3.manual .cell.over {
+  border-color: var(--ok);
+  background: #1c2a20;
+}
+.grid3.manual .cell.short {
+  border-color: var(--bad);
+}
+.wb-out.none {
+  background: #15171b;
+  border-color: #2c313b;
+}
+.wb-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.machine.drop-half::after {
+  content: 'Drop half';
+  position: absolute;
+  top: 4px;
+  right: 30px;
+  font-size: 10px;
+  color: var(--ok);
+  pointer-events: none;
+}
+.machine {
+  position: relative;
+}
+
+.grid3 .cell.pickable {
+  padding: 0;
+  cursor: pointer;
+}
+.grid3 .cell.pickable:hover {
+  border-color: var(--accent);
+}
+.btn.back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.infuse-need {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+/* ── Machine activity strip ──────────────────────────────────────────── */
+.activity {
+  height: 6px;
+  margin: 2px 0 6px;
+  border-radius: 3px;
+  background: #101216;
+  overflow: hidden;
+}
+.activity-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.1s linear;
+}
+.activity.on .activity-fill {
+  background: repeating-linear-gradient(-45deg, #3ad86a 0 6px, #24a64c 6px 12px);
+  background-size: 17px 100%;
+  animation: activity-move 0.6s linear infinite;
+}
+.activity.off.tone-bad .activity-fill {
+  background: repeating-linear-gradient(-45deg, #7a2418 0 6px, #4a1610 6px 12px);
+  animation: activity-blink 1.2s ease-in-out infinite;
+}
+.activity.off.tone-warn .activity-fill {
+  background: repeating-linear-gradient(-45deg, #8a6a14 0 6px, #5a440c 6px 12px);
+}
+.activity.off.tone-idle .activity-fill {
+  background: #2a2e36;
+}
+@keyframes activity-move {
+  to {
+    background-position: 17px 0;
+  }
+}
+@keyframes activity-blink {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-fill {
+    animation: none !important;
+  }
+}
+.machine.tone-bad {
+  border-left: 3px solid var(--bad);
+}
+.machine.tone-warn {
+  border-left: 3px solid #c89a1a;
+}
+.machine.tone-ok {
+  border-left: 3px solid var(--ok);
 }

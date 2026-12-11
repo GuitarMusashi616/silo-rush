@@ -18,7 +18,7 @@ export type Action =
   | { t: 'place'; item: ItemId }
   | { t: 'pickup'; uid: number }
   | { t: 'load'; uid: number; item: ItemId; n: number; slot?: 'input' | 'fuel' | 'infuse' }
-  | { t: 'unload'; uid: number; slot: 'input' | 'fuel' }
+  | { t: 'unload'; uid: number; slot: 'input' | 'fuel' | 'infuse' }
   | { t: 'autofeed'; uid: number; on: boolean }
   | { t: 'upgrade'; uid: number; kind: 'speed' | 'energy' }
   | { t: 'trash'; item: ItemId; n: number }
