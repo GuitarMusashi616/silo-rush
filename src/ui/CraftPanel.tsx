@@ -1,14 +1,15 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { GOALS } from '../data/goals';
 import { getItem, ITEMS } from '../data/items';
 import { CRAFT_RECIPES, MACHINE_RECIPES } from '../data/recipes';
 import { checkCraft, ingredients, needsTable, PROCESSES_FOR, RECIPE_BY_ID, RECIPES_FOR } from '../core/crafting';
 import { completion, machinesFor, nextStep, requirementTree, sourcesFor, type ReqNode } from '../core/planner';
 import type { GameState } from '../core/state';
-import type { CraftRecipe } from '../core/types';
+import type { CraftRecipe, ItemId, MachineRecipe } from '../core/types';
 import { Icon, Panel, toolNeed } from './common';
 import { fmt, fmtTime } from './format';
 import type { GameStore } from './store';
+import { toggleBookmark, useBookmarks } from './bookmarks';
 
 export interface LastCraft {
   recipe: string;
@@ -283,99 +284,311 @@ function rank(r: CraftRecipe): number {
 
 // ── Recipe book ─────────────────────────────────────────────────────────────
 
-export function RecipeBook({ store, state, selected, onSelect }: { store: GameStore; state: GameState; selected: string | null; onSelect: (i: string) => void }) {
+type BookEntry =
+  | { key: string; out: ItemId; kind: 'craft'; recipe: CraftRecipe; inputs: ItemId[] }
+  | { key: string; out: ItemId; kind: 'proc'; recipe: MachineRecipe; inputs: ItemId[] };
+
+const ENTRIES: readonly BookEntry[] = [
+  ...CRAFT_RECIPES.map((r): BookEntry => ({ key: `c:${r.id}`, out: r.out.item, kind: 'craft', recipe: r, inputs: [...ingredients(r).map((i) => i.item), ...(r.tools ?? [])] })),
+  ...MACHINE_RECIPES.map((r): BookEntry => ({ key: `p:${r.id}`, out: r.out.item, kind: 'proc', recipe: r, inputs: [r.in.item] })),
+];
+
+interface BookTab {
+  id: string;
+  label: string;
+  test: (e: BookEntry) => boolean;
+}
+
+const cat = (e: BookEntry) => getItem(e.out).category;
+const src = (e: BookEntry) => getItem(e.out).source;
+
+const SPECIFIC_TABS: BookTab[] = [
+  { id: 'vanilla', label: 'Vanilla', test: (e) => e.kind === 'craft' && src(e) === 'vanilla' && cat(e) !== 'tool' },
+  { id: 'tools', label: 'Tools', test: (e) => cat(e) === 'tool' },
+  { id: 'mekanism', label: 'Mekanism', test: (e) => e.kind === 'craft' && src(e) === 'mekanism' },
+  { id: 'processing', label: 'Machine processing', test: (e) => e.kind === 'proc' },
+  { id: 'missiles', label: 'Missiles & explosives', test: (e) => cat(e) === 'missile' || cat(e) === 'explosive' },
+  { id: 'defense', label: 'Launchers & defense', test: (e) => e.kind === 'craft' && (cat(e) === 'launcher' || cat(e) === 'defense' || e.out === 'radar_gun' || src(e) === 'mffs') },
+];
+
+const BOOK_TABS: BookTab[] = [
+  { id: 'all', label: 'All', test: () => true },
+  ...SPECIFIC_TABS,
+  { id: 'other', label: 'Parts & other', test: (e) => !SPECIFIC_TABS.some((t) => t.test(e)) },
+];
+
+const PAGE = 40;
+
+export function RecipeBook({
+  store,
+  state,
+  selected,
+  onSelect,
+  usesOf,
+  setUsesOf,
+}: {
+  store: GameStore;
+  state: GameState;
+  selected: string | null;
+  onSelect: (i: string | null) => void;
+  /** When set, the list shows only recipes that use this item. */
+  usesOf: string | null;
+  setUsesOf: (i: string | null) => void;
+}) {
+  const [tab, setTab] = useState('all');
   const [q, setQ] = useState('');
-  const results = useMemo(() => {
+  const [onlyCraftable, setOnlyCraftable] = useState(false);
+  const [limit, setLimit] = useState(PAGE);
+  const marks = useBookmarks();
+  const tabs: BookTab[] = useMemo(
+    () => [BOOK_TABS[0]!, { id: 'bookmarks', label: '★ Bookmarked', test: (e: BookEntry) => marks.has(e.key) }, ...BOOK_TABS.slice(1)],
+    [marks],
+  );
+
+  // Each new "uses of" lookup starts on the All tab so nothing is hidden.
+  useEffect(() => {
+    if (usesOf) {
+      setTab('all');
+      setLimit(PAGE);
+    }
+  }, [usesOf]);
+  const tabEntries = useMemo(() => {
+    const base = usesOf ? ENTRIES.filter((e) => e.inputs.includes(usesOf)) : ENTRIES;
+    return new Map(tabs.map((t) => [t.id, base.filter(t.test)]));
+  }, [usesOf, tabs]);
+
+  const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (!s) return [];
-    return [...ITEMS.values()].filter((i) => i.name.toLowerCase().includes(s)).slice(0, 24);
-  }, [q]);
-  const item = selected ? ITEMS.get(selected) : undefined;
-  const makes = selected ? RECIPES_FOR.get(selected) ?? [] : [];
-  const procs = selected ? PROCESSES_FOR.get(selected) ?? [] : [];
-  const sources = selected ? sourcesFor(selected) : [];
-  const usedIn = selected
-    ? [...new Set([...CRAFT_RECIPES.filter((r) => ingredients(r).some((i) => i.item === selected)).map((r) => r.out.item), ...MACHINE_RECIPES.filter((r) => r.in.item === selected).map((r) => r.out.item)])]
-    : [];
+    const list = tabEntries.get(tab) ?? [];
+    if (!s) return list;
+    return list.filter((e) => getItem(e.out).name.toLowerCase().includes(s) || e.inputs.some((i) => getItem(i).name.toLowerCase().includes(s)));
+  }, [tab, q, tabEntries]);
+  const shown = onlyCraftable ? filtered.filter((e) => e.kind === 'craft' && checkCraft(state, e.recipe).max > 0) : filtered;
+
+  const pickTab = (id: string) => {
+    setTab(id);
+    setLimit(PAGE);
+  };
 
   return (
-    <Panel title="Recipe book" class="book">
-      <input class="search" type="search" placeholder="Search items…" value={q} onInput={(e) => setQ(e.currentTarget.value)} aria-label="Search items" />
-      {results.length > 0 && (
-        <div class="results">
-          {results.map((r) => (
-            <button key={r.id} class={`slot ${r.id === selected ? 'active' : ''}`} title={r.name} onClick={() => onSelect(r.id)}>
-              <Icon item={r.id} size={24} />
-            </button>
-          ))}
+    <Panel title="Recipe book" class="book" extra={<span class="muted small">{ENTRIES.length} recipes</span>}>
+      <div class="book-tabs" role="tablist" aria-label="Recipe groups">
+        {tabs.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} class={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => pickTab(t.id)}>
+            {t.label} <span class="muted tiny">{tabEntries.get(t.id)!.length}</span>
+          </button>
+        ))}
+      </div>
+      <div class="book-filters">
+        <input
+          class="search"
+          type="search"
+          placeholder="Search by result or ingredient…"
+          value={q}
+          onInput={(e) => {
+            setQ(e.currentTarget.value);
+            setLimit(PAGE);
+          }}
+          aria-label="Search recipes"
+        />
+        <label class="toggle">
+          <input type="checkbox" checked={onlyCraftable} onChange={(e) => setOnlyCraftable(e.currentTarget.checked)} />
+          Craftable now
+        </label>
+      </div>
+      {selected && ITEMS.has(selected) && <ItemDetail store={store} state={state} id={selected} onSelect={onSelect} onUses={setUsesOf} />}
+      {usesOf && (
+        <div class="uses-banner">
+          <span>
+            Recipes that use <Icon item={usesOf} size={18} /> <b>{getItem(usesOf).name}</b> ({tabEntries.get('all')!.length})
+          </span>
+          <button class="btn tiny" onClick={() => setUsesOf(null)}>
+            Show all recipes
+          </button>
         </div>
       )}
-      {item && (
-        <div class="book-item">
-          <div class="book-title">
-            <Icon item={item.id} size={36} />
-            <div>
-              <div>{item.name}</div>
-              <div class="muted tiny">
-                {item.category} · from {item.source}
-                {item.tool ? ` · ${item.tool.durability} uses, power ${item.tool.power}` : ''} · have {fmt(state.inv[item.id] ?? 0)}
-              </div>
+      <ul class="book-list">
+        {shown.slice(0, limit).map((e) => (
+          <BookRow key={e.key} e={e} store={store} state={state} active={e.out === selected} onSelect={onSelect} marked={marks.has(e.key)} />
+        ))}
+      </ul>
+      {shown.length === 0 && tab === 'bookmarks' && !usesOf && !q && (
+        <p class="muted small">No bookmarks yet. Click ☆ on any recipe to keep it here.</p>
+      )}
+      {shown.length === 0 && (tab !== 'bookmarks' || usesOf || q) && <p class="muted small">{usesOf ? `Nothing uses ${getItem(usesOf).name}${tab !== 'all' ? ' in this tab' : ''}.` : 'No recipes match.'}</p>}
+      {shown.length > limit && (
+        <button class="btn tiny" onClick={() => setLimit(limit + PAGE * 2)}>
+          Show more ({shown.length - limit} left)
+        </button>
+      )}
+    </Panel>
+  );
+}
+
+function Star({ entryKey, marked, name }: { entryKey: string; marked: boolean; name: string }) {
+  return (
+    <button
+      class={`star ${marked ? 'on' : ''}`}
+      aria-pressed={marked}
+      aria-label={`${marked ? 'Remove bookmark from' : 'Bookmark'} ${name} recipe`}
+      title={marked ? 'Remove bookmark' : 'Bookmark this recipe'}
+      onClick={() => toggleBookmark(entryKey)}
+    >
+      {marked ? '★' : '☆'}
+    </button>
+  );
+}
+
+function BookRow({ e, store, state, active, onSelect, marked }: { e: BookEntry; store: GameStore; state: GameState; active: boolean; onSelect: (i: string) => void; marked: boolean }) {
+  if (e.kind === 'proc') {
+    const r = e.recipe;
+    return (
+      <li class={`book-row proc ${active ? 'active' : ''}`}>
+        <button class="book-row-main" onClick={() => onSelect(r.out.item)} title={`${PROCESS_VERB[r.process]} in ${machinesFor(r.process).map((m) => getItem(m).name).slice(0, 2).join(' / ')}`}>
+          <span class="ing">
+            <Icon item={r.in.item} size={18} />
+            {r.in.n > 1 && <span class="tiny">×{r.in.n}</span>}
+          </span>
+          {r.infuse && <span class={`infuse-chip infuse-${r.infuse.type}`}>+{r.infuse.amount} {r.infuse.type}</span>}
+          <span class="proc-verb">{PROCESS_VERB[r.process]} ➜</span>
+          <Icon item={r.out.item} size={20} />
+          <span class="book-row-name">
+            {getItem(r.out.item).name}
+            {r.out.n > 1 ? ` ×${r.out.n}` : ''}
+          </span>
+        </button>
+        <Star entryKey={e.key} marked={marked} name={getItem(r.out.item).name} />
+      </li>
+    );
+  }
+  const r = e.recipe;
+  const check = checkCraft(state, r);
+  const ings = ingredients(r);
+  return (
+    <li class={`book-row ${active ? 'active' : ''} ${check.max > 0 ? 'can' : ''}`}>
+      <button class="book-row-main" onClick={() => onSelect(r.out.item)} title={check.max > 0 ? `Can craft ${check.max}` : (check.blocker ?? '')}>
+        <Icon item={r.out.item} size={22} />
+        <span class="book-row-name">
+          {getItem(r.out.item).name}
+          {r.out.n > 1 ? ` ×${r.out.n}` : ''}
+          {r.source === 'assumed' && <span class="muted tiny" title={r.note ?? 'Guessed recipe'}> ⚠</span>}
+        </span>
+        <span class="ings">
+          {ings.slice(0, 5).map((i) => (
+            <span key={i.item} class={`ing ${(state.inv[i.item] ?? 0) >= i.n ? 'have' : ''}`} title={`${i.n} ${getItem(i.item).name}`}>
+              <Icon item={i.item} size={16} />
+              <span class="tiny">{i.n}</span>
+            </span>
+          ))}
+          {ings.length > 5 && <span class="muted tiny">+{ings.length - 5}</span>}
+        </span>
+      </button>
+      {check.max > 0 && (
+        <button class="btn tiny primary" onClick={(ev) => store.dispatch({ t: 'craft', recipe: r.id, times: (ev as MouseEvent).shiftKey ? check.max : 1 })}>
+          Craft
+        </button>
+      )}
+      <Star entryKey={e.key} marked={marked} name={getItem(r.out.item).name} />
+    </li>
+  );
+}
+
+function ItemDetail({ store, state, id, onSelect, onUses }: { store: GameStore; state: GameState; id: string; onSelect: (i: string | null) => void; onUses: (i: string) => void }) {
+  const marks = useBookmarks();
+  const item = getItem(id);
+  const makes = RECIPES_FOR.get(id) ?? [];
+  const procs = PROCESSES_FOR.get(id) ?? [];
+  const sources = sourcesFor(id);
+  const usedIn = [...new Set(ENTRIES.filter((e) => e.inputs.includes(id)).map((e) => e.out))];
+  return (
+    <div class="book-item">
+      <div class="book-title">
+        <Icon item={item.id} size={36} />
+        <div>
+          <div>{item.name}</div>
+          <div class="muted tiny">
+            {item.category} · from {item.source}
+            {item.tool ? ` · ${item.tool.durability} uses, power ${item.tool.power}` : ''} · have {fmt(state.inv[item.id] ?? 0)}
+          </div>
+        </div>
+        <button class="x" title="Close" aria-label="Close details" onClick={() => onSelect(null)}>
+          ✕
+        </button>
+      </div>
+      {item.description && <p class="small">{item.description}</p>}
+      {makes.map((r) => {
+        const check = checkCraft(state, r);
+        return (
+          <div key={r.id} class="book-recipe">
+            <Star entryKey={`c:${r.id}`} marked={marks.has(`c:${r.id}`)} name={item.name} />
+            <RecipeGrid recipe={r} />
+            <span class="wb-arrow" aria-hidden="true">➜</span>
+            <div class="book-out">
+              <Icon item={r.out.item} size={30} />
+              <span>×{r.out.n}</span>
+              <button class="btn small primary" disabled={check.max <= 0} title={check.blocker ?? ''} onClick={() => store.dispatch({ t: 'craft', recipe: r.id, times: 1 })}>
+                Craft
+              </button>
+              {!check.max && <span class="need small">{check.blocker}</span>}
+              {needsTable(r) && <span class="muted tiny">3×3</span>}
+              {r.source === 'assumed' && <span class="muted tiny" title={r.note}>⚠ guessed recipe</span>}
+              {r.note && r.source !== 'assumed' && <span class="muted tiny">{r.note}</span>}
             </div>
           </div>
-          {item.description && <p class="small">{item.description}</p>}
-          {makes.map((r) => {
-            const check = checkCraft(state, r);
-            return (
-              <div key={r.id} class="book-recipe">
-                <RecipeGrid recipe={r} />
-                <span class="wb-arrow" aria-hidden="true">➜</span>
-                <div class="book-out">
-                  <Icon item={r.out.item} size={30} />
-                  <span>×{r.out.n}</span>
-                  <button class="btn small primary" disabled={check.max <= 0} title={check.blocker ?? ''} onClick={() => store.dispatch({ t: 'craft', recipe: r.id, times: 1 })}>
-                    Craft
-                  </button>
-                  {!check.max && <span class="need small">{check.blocker}</span>}
-                  {needsTable(r) && <span class="muted tiny">3×3</span>}
-                  {r.source === 'assumed' && <span class="muted tiny" title={r.note}>⚠ guessed recipe</span>}
-                  {r.note && r.source !== 'assumed' && <span class="muted tiny">{r.note}</span>}
-                </div>
-              </div>
-            );
-          })}
-          {procs.map((p) => (
-            <div key={p.id} class="book-proc">
-              <Icon item={p.in.item} size={24} /> ×{p.in.n}
-              {p.infuse && <span class="muted small"> + {p.infuse.amount} {p.infuse.type}</span>}
-              <span class="wb-arrow">➜</span>
-              <span class="muted small">{machinesFor(p.process).map((m) => getItem(m).name).slice(0, 2).join(' / ')}</span>
-              <span class="wb-arrow">➜</span>
-              <Icon item={p.out.item} size={24} /> ×{p.out.n}
-            </div>
+        );
+      })}
+      {procs.map((p) => (
+        <div key={p.id} class="book-proc">
+          <Star entryKey={`p:${p.id}`} marked={marks.has(`p:${p.id}`)} name={item.name} />
+          <Icon item={p.in.item} size={24} /> ×{p.in.n}
+          {p.infuse && <span class="muted small"> + {p.infuse.amount} {p.infuse.type}</span>}
+          <span class="wb-arrow">➜</span>
+          <span class="muted small">{machinesFor(p.process).map((m) => getItem(m).name).slice(0, 2).join(' / ')}</span>
+          <span class="wb-arrow">➜</span>
+          <Icon item={p.out.item} size={24} /> ×{p.out.n}
+        </div>
+      ))}
+      {sources.length > 0 && (
+        <div class="book-sources">
+          <span class="muted small">Found in:</span>
+          {sources.map((s) => (
+            <span key={`${s.ctx}-${s.zone}-${s.target}`} class="chip static">
+              {s.zoneName} · {s.targetName}
+            </span>
           ))}
-          {sources.length > 0 && (
-            <div class="book-sources">
-              <span class="muted small">Found in:</span>
-              {sources.map((s) => (
-                <span key={`${s.ctx}-${s.zone}-${s.target}`} class="chip static">
-                  {s.zoneName} · {s.targetName}
-                </span>
-              ))}
-            </div>
-          )}
-          {usedIn.length > 0 && (
-            <div class="book-used">
-              <span class="muted small">Used in:</span>
-              {usedIn.slice(0, 30).map((u) => (
-                <button key={u} class="slot mini" onClick={() => onSelect(u)} title={getItem(u).name}>
-                  <Icon item={u} size={20} />
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       )}
-      {!item && results.length === 0 && <p class="muted small">Search, or right-click anything in Storage or the goal tree.</p>}
-    </Panel>
+      {usedIn.length > 0 && (
+        <div class="book-used">
+          <span class="muted small">Used in:</span>
+          {usedIn.slice(0, 30).map((u) => (
+            <button key={u} class="slot mini" onClick={() => onSelect(u)} title={getItem(u).name}>
+              <Icon item={u} size={20} />
+            </button>
+          ))}
+          <button class="btn tiny" onClick={() => onUses(id)}>
+            List all {usedIn.length}
+          </button>
+        </div>
+      )}
+      {(state.inv[id] ?? 0) > 0 && <TrashButtons store={store} id={id} have={state.inv[id]!} />}
+    </div>
+  );
+}
+
+function TrashButtons({ store, id, have }: { store: GameStore; id: string; have: number }) {
+  const amounts = [1, 10, 64].filter((n) => n < have);
+  return (
+    <div class="trash-row">
+      <span class="muted small">🗑 Throw away:</span>
+      {amounts.map((n) => (
+        <button key={n} class="btn tiny" onClick={() => store.dispatch({ t: 'trash', item: id, n })}>
+          {n}
+        </button>
+      ))}
+      <button class="btn tiny danger" onClick={() => store.dispatch({ t: 'trash', item: id, n: have })}>
+        All {fmt(have)}
+      </button>
+    </div>
   );
 }

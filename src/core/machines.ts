@@ -3,11 +3,11 @@ import { BALANCE } from '../data/balance';
 import { COMBAT } from '../data/combat';
 import { ITEMS, getItem } from '../data/items';
 import { MACHINES, getMachine } from '../data/machines';
-import { PROCESS_BY_INPUT } from './crafting';
+import { MACHINE_RECIPE_BY_ID, PROCESS_BY_INPUT } from './crafting';
 import type { GameEvent } from './events';
 import { add, take } from './inventory';
 import type { GameState, MachineInstance } from './state';
-import type { ItemId, MachineDef, MachineRecipe } from './types';
+import type { InfuseType, ItemId, MachineDef, MachineRecipe, Stack } from './types';
 
 export function placeMachine(state: GameState, item: ItemId, events: GameEvent[]): MachineInstance | null {
   const def = getMachine(item);
@@ -45,7 +45,7 @@ export function pickUpMachine(state: GameState, uid: number, events: GameEvent[]
   const m = state.machines[idx]!;
   if (m.input) add(state, m.input.item, m.input.n);
   if (m.fuel) add(state, m.fuel.item, m.fuel.n);
-  for (const s of m.slots) if (s.item) add(state, s.item, 1);
+  cancelSlots(state, m);
   if (m.speed) add(state, 'speed_upgrade', m.speed);
   if (m.energy) add(state, 'energy_upgrade', m.energy);
   add(state, m.item, 1);
@@ -54,9 +54,19 @@ export function pickUpMachine(state: GameState, uid: number, events: GameEvent[]
   refreshUnlocks(state, events);
 }
 
-export function findRecipe(def: MachineDef, input: ItemId): MachineRecipe | undefined {
+/**
+ * The recipe a machine runs for an input. The Metallurgic Infuser picks by the
+ * infuse type it holds (iron + carbon → Enriched Iron, iron + redstone → Enriched Alloy).
+ */
+export function findRecipe(def: MachineDef, input: ItemId, infuse?: InfuseType | null): MachineRecipe | undefined {
   if (!def.process) return undefined;
-  return PROCESS_BY_INPUT.get(`${def.process}:${input}`);
+  const list = PROCESS_BY_INPUT.get(`${def.process}:${input}`);
+  if (!list) return undefined;
+  return (infuse && list.find((r) => r.infuse?.type === infuse)) || list[0];
+}
+
+function slotRecipe(slot: { recipe: string | null }): MachineRecipe | undefined {
+  return slot.recipe ? MACHINE_RECIPE_BY_ID.get(slot.recipe) : undefined;
 }
 
 /** Which slot an item would go into for this machine, or null if it can't be used. */
@@ -113,14 +123,10 @@ export function loadMachine(
     const key = target === 'input' ? 'input' : 'fuel';
     const q = m[key];
     if (q && q.item !== item) {
-      if (key === 'input') {
-        // Swap: return the old queue to storage.
-        add(state, q.item, q.n);
-        m.input = null;
-      } else {
-        events.push({ type: 'error', message: `Fuel slot holds ${getItem(q.item).name}` });
-        return 0;
-      }
+      // Swap: the old stack goes back to storage (the piece already burning stays lit).
+      add(state, q.item, q.n);
+      m[key] = null;
+      events.push({ type: 'unloaded', uid, stack: { ...q } });
     }
     const current = m[key]?.n ?? 0;
     moved = Math.min(n, have, queueCap(def) - current);
@@ -133,11 +139,56 @@ export function loadMachine(
   return moved;
 }
 
-export function unloadMachine(state: GameState, uid: number): void {
+/** Stop every operation in progress and give its ingredients (and infuse) back. Returns items refunded. */
+function cancelSlots(state: GameState, m: MachineInstance): Stack[] {
+  const back: Stack[] = [];
+  for (const slot of m.slots) {
+    if (!slot.item) continue;
+    const recipe = slotRecipe(slot);
+    const n = recipe?.in.n ?? 1;
+    add(state, slot.item, n);
+    back.push({ item: slot.item, n });
+    if (recipe?.infuse) {
+      const amount = (m.infuse?.type === recipe.infuse.type ? m.infuse.amount : 0) + recipe.infuse.amount;
+      if (!m.infuse || m.infuse.type === recipe.infuse.type) m.infuse = { type: recipe.infuse.type, amount: Math.min(BALANCE.infuseCapacity, amount) };
+    }
+    slot.item = null;
+    slot.recipe = null;
+    slot.progress = 0;
+    slot.required = 0;
+  }
+  return back;
+}
+
+/**
+ * Take a machine's input queue (and anything half-processed) or its fuel back
+ * to storage. Outputs never wait in a machine: they go straight to storage.
+ * Auto-feed is switched off so it doesn't immediately load them again.
+ */
+export function unloadMachine(state: GameState, uid: number, slot: 'input' | 'fuel', events: GameEvent[]): void {
   const m = state.machines.find((x) => x.uid === uid);
-  if (!m?.input) return;
-  add(state, m.input.item, m.input.n);
-  m.input = null;
+  if (!m) return;
+  const back: Stack[] = [];
+  if (slot === 'input') {
+    if (m.input) {
+      add(state, m.input.item, m.input.n);
+      back.push({ ...m.input });
+      m.input = null;
+    }
+    for (const s of cancelSlots(state, m)) {
+      const same = back.find((b) => b.item === s.item);
+      if (same) same.n += s.n;
+      else back.push(s);
+    }
+    m.feedItem = null;
+  } else if (m.fuel) {
+    add(state, m.fuel.item, m.fuel.n);
+    back.push({ ...m.fuel });
+    m.fuel = null;
+  }
+  if (!back.length) return;
+  m.autoFeed = false;
+  for (const stack of back) events.push({ type: 'unloaded', uid, stack });
 }
 
 export function setAutoFeed(state: GameState, uid: number, on: boolean, events: GameEvent[]): void {
@@ -195,7 +246,7 @@ function autoFeed(state: GameState, m: MachineInstance, def: MachineDef, events:
   }
   if (def.process === 'infusing' && m.feedItem && (m.infuse?.amount ?? 0) < 100) {
     // Keep the infuser topped up with whatever its current recipe needs.
-    const recipe = findRecipe(def, m.feedItem);
+    const recipe = findRecipe(def, m.feedItem, m.infuse?.type);
     const need = recipe?.infuse?.type;
     if (need) {
       const src = Object.keys(state.inv).find((id) => ITEMS.get(id)?.infuse?.type === need);
@@ -271,7 +322,7 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
   // a freeze takes every electric machine and defense offline.
   const offline = state.effects.offline > 0;
   let demand = 0;
-  const active: Array<{ m: MachineInstance; def: MachineDef }> = [];
+  const active: MachineInstance[] = [];
   const defenses: Array<{ m: MachineInstance; def: MachineDef; want: number }> = [];
   let shieldCap = 0;
   let hasProjector = false;
@@ -322,11 +373,11 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
       }
       m.burnLeft--;
       m.status = 'running';
-      advance(state, m, def, 1000, events);
+      advance(state, m, 1000, events);
       continue;
     }
     demand += working * slotUsage(def, m);
-    active.push({ m, def });
+    active.push(m);
   }
 
   // 3. Balance the grid: everything slows down evenly in a brownout.
@@ -345,9 +396,9 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
   grid.ratio = ratio;
 
   // 4. Powered processors advance.
-  for (const { m, def } of active) {
+  for (const m of active) {
     m.status = ratio === 0 ? 'no-power' : 'running';
-    if (ratio > 0) advance(state, m, def, ratio, events);
+    if (ratio > 0) advance(state, m, ratio, events);
   }
 
   // 5. Defenses: radar needs full power, the EMP Tower charges, the deriver makes fortron.
@@ -377,7 +428,7 @@ export function hasRadar(state: GameState): boolean {
 function startSlots(m: MachineInstance, def: MachineDef): void {
   for (const slot of m.slots) {
     if (slot.item !== null || !m.input) continue;
-    const recipe = findRecipe(def, m.input.item);
+    const recipe = findRecipe(def, m.input.item, m.infuse?.type);
     if (!recipe || m.input.n < recipe.in.n) continue;
     if (recipe.infuse) {
       if (!m.infuse || m.infuse.type !== recipe.infuse.type || m.infuse.amount < recipe.infuse.amount) continue;
@@ -393,12 +444,12 @@ function startSlots(m: MachineInstance, def: MachineDef): void {
   }
 }
 
-function advance(state: GameState, m: MachineInstance, def: MachineDef, amount: number, events: GameEvent[]): void {
+function advance(state: GameState, m: MachineInstance, amount: number, events: GameEvent[]): void {
   for (const slot of m.slots) {
     if (slot.item === null) continue;
     slot.progress += amount;
     if (slot.progress < slot.required) continue;
-    const recipe = findRecipe(def, slot.item);
+    const recipe = slotRecipe(slot);
     if (recipe) {
       add(state, recipe.out.item, recipe.out.n, events);
       m.made += recipe.out.n;

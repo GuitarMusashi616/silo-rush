@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+import { dragged, dropped } from './drag';
 import { ABM, COMBAT, isLaunchable, WARHEAD_BY_MISSILE } from '../data/combat';
 import { getItem } from '../data/items';
 import { canAssemble } from '../core/launchers';
@@ -236,13 +238,32 @@ function SiloCard({ store, state, match, s }: { store: GameStore; state: GameSta
   const range = COMBAT.launcherRange[s.tier]!;
   const reaches = range >= match.distance;
   const blocker = fireBlocker(state, match, s);
+  const [drop, setDrop] = useState<'' | 'ok' | 'bad'>('');
   const ammo = Object.entries(state.inv)
     .filter(([id, n]) => n > 0 && isLaunchable(id) && id !== s.missile)
     .sort(([a], [b]) => (WARHEAD_BY_MISSILE.get(b)?.damage ?? -1) - (WARHEAD_BY_MISSILE.get(a)?.damage ?? -1));
   const wh = s.missile ? WARHEAD_BY_MISSILE.get(s.missile) : undefined;
   const isAbm = s.missile === ABM;
   return (
-    <article class="silo" data-silo={s.uid}>
+    <article
+      class={`silo ${drop ? `drop-${drop}` : ''}`}
+      data-silo={s.uid}
+      onDragOver={(e) => {
+        const item = dragged(e);
+        if (!item) return;
+        e.preventDefault();
+        setDrop(isLaunchable(item) ? 'ok' : 'bad');
+      }}
+      onDragLeave={(e) => {
+        if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDrop('');
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDrop('');
+        const item = dropped(e);
+        if (item) store.dispatch({ t: 'arm', uid: s.uid, item });
+      }}
+    >
       <header class="machine-head">
         <Icon item={`launcher_platform_t${s.tier}`} size={22} />
         <span class="machine-name">Tier {s.tier} launcher</span>
@@ -254,7 +275,20 @@ function SiloCard({ store, state, match, s }: { store: GameStore; state: GameSta
         </button>
       </header>
       <div class="silo-body">
-        <div class={`silo-slot ${s.missile ? 'armed' : ''}`}>{s.missile ? <Icon item={s.missile} size={34} /> : <span class="muted tiny">empty</span>}</div>
+        {s.missile ? (
+          <button
+            class="silo-slot armed unloadable"
+            title={`Unload ${getItem(s.missile).name} back to storage`}
+            onClick={() => store.dispatch({ t: 'disarm', uid: s.uid })}
+          >
+            <Icon item={s.missile} size={34} />
+            <span class="unload-hint" aria-hidden="true">⏏</span>
+          </button>
+        ) : (
+          <div class="silo-slot">
+            <span class="muted tiny">empty</span>
+          </div>
+        )}
         <div class="silo-info">
           {s.missile ? <b class="small">{getItem(s.missile).name}</b> : <span class="muted small">No missile loaded</span>}
           {wh && (

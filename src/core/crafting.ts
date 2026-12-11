@@ -11,10 +11,9 @@ export const RECIPE_BY_ID: ReadonlyMap<string, CraftRecipe> = new Map(CRAFT_RECI
 export const RECIPES_FOR: ReadonlyMap<ItemId, CraftRecipe[]> = groupBy(CRAFT_RECIPES, (r) => r.out.item);
 /** Machine recipes grouped by output item. */
 export const PROCESSES_FOR: ReadonlyMap<ItemId, MachineRecipe[]> = groupBy(MACHINE_RECIPES, (r) => r.out.item);
-/** Machine recipes keyed by `${process}:${input}`. */
-export const PROCESS_BY_INPUT: ReadonlyMap<string, MachineRecipe> = new Map(
-  MACHINE_RECIPES.map((r) => [`${r.process}:${r.in.item}`, r]),
-);
+/** Machine recipes keyed by `${process}:${input}`. Several can share an input (iron + carbon or + redstone). */
+export const PROCESS_BY_INPUT: ReadonlyMap<string, MachineRecipe[]> = groupBy(MACHINE_RECIPES, (r) => `${r.process}:${r.in.item}`);
+export const MACHINE_RECIPE_BY_ID: ReadonlyMap<string, MachineRecipe> = new Map(MACHINE_RECIPES.map((r) => [r.id, r]));
 
 function groupBy<T>(list: readonly T[], key: (t: T) => string): Map<string, T[]> {
   const m = new Map<string, T[]>();

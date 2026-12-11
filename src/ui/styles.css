@@ -1257,3 +1257,321 @@ h3 {
   text-align: left;
   color: var(--muted);
 }
+
+/* ── Unloading ───────────────────────────────────────────────────────── */
+.unloadable {
+  position: relative;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+button.flow-in,
+button.silo-slot {
+  cursor: pointer;
+}
+.unloadable:hover {
+  border-color: var(--accent);
+}
+.unload-hint {
+  position: absolute;
+  top: 0;
+  left: 2px;
+  font-size: 9px;
+  color: var(--accent);
+  opacity: 0;
+}
+.unloadable:hover .unload-hint,
+.unloadable:focus-visible .unload-hint {
+  opacity: 1;
+}
+.fuel-stack {
+  background: #121418;
+  border: 1px solid #2c313b;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.to-storage {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -13px;
+  font-size: 8px;
+  color: var(--muted);
+  text-align: center;
+  white-space: nowrap;
+}
+.flow {
+  margin-bottom: 8px;
+}
+
+/* ── Recipe book list ────────────────────────────────────────────────── */
+.book-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.book-filters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.book-filters .search {
+  margin: 0;
+  flex: 1;
+}
+.book-item {
+  background: #171a20;
+  border: 1px solid #3a404c;
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 8px;
+}
+.book-title > div {
+  flex: 1;
+}
+.book-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+.book-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+  padding-right: 4px;
+}
+.book-row:hover,
+.book-row.active {
+  background: #262a33;
+}
+.book-row.active {
+  outline: 1px solid var(--accent);
+}
+.book-row-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  padding: 3px 4px;
+  text-align: left;
+  min-width: 0;
+}
+.book-row-name {
+  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-row.can .book-row-name {
+  color: #ffd27a;
+}
+.book-row.proc .book-row-name {
+  flex: 1;
+}
+.ings {
+  display: flex;
+  gap: 3px;
+  flex: none;
+}
+.ing {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0.6;
+}
+.ing.have,
+.proc .ing {
+  opacity: 1;
+}
+.proc-verb {
+  font-size: 10px;
+  color: #6ab0f0;
+  white-space: nowrap;
+}
+.infuse-chip {
+  font-size: 9px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: #262a33;
+  white-space: nowrap;
+}
+.infuse-chip.infuse-redstone {
+  color: #ff6a6a;
+}
+.infuse-chip.infuse-diamond {
+  color: #5ee0d8;
+}
+.infuse-chip.infuse-obsidian {
+  color: #b08aff;
+}
+
+/* ── Trash and uses ──────────────────────────────────────────────────── */
+.inv-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.trash {
+  flex: 1;
+  min-width: 150px;
+  padding: 8px 10px;
+  border: 1px dashed #5a3a3a;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  transition:
+    background 0.1s,
+    border-color 0.1s;
+}
+.trash.over {
+  background: #3a1a16;
+  border-color: var(--bad);
+  color: #ffb09a;
+}
+.trash.gulp {
+  animation: gulp 0.3s;
+}
+@keyframes gulp {
+  50% {
+    transform: scale(1.06);
+    border-color: var(--bad);
+  }
+}
+.slot[draggable='true'] {
+  cursor: grab;
+}
+.trash-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.btn.danger {
+  border-color: #8a2a1a;
+  color: #ffb09a;
+}
+.uses-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  background: #1b2a33;
+  border: 1px solid #2a5a7a;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+/* ── Bookmarks ───────────────────────────────────────────────────────── */
+.star {
+  background: none;
+  border: none;
+  padding: 0 3px;
+  font-size: 15px;
+  line-height: 1;
+  color: #6a7080;
+  flex: none;
+}
+.star:hover {
+  color: #ffd27a;
+}
+.star.on {
+  color: var(--accent);
+}
+.book-recipe .star,
+.book-proc .star {
+  align-self: flex-start;
+}
+
+/* ── Manual loading ──────────────────────────────────────────────────── */
+.load-btn.more {
+  border-style: solid;
+  color: var(--accent);
+  font-weight: 700;
+}
+.load-btn.more.active {
+  background: #2a2412;
+  border-color: var(--accent);
+}
+.load-picker {
+  background: #121418;
+  border: 1px solid #3a404c;
+  border-radius: 6px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.load-picker .search {
+  margin: 0;
+}
+.pick-group {
+  display: grid;
+  gap: 2px;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 2px 4px;
+  text-align: left;
+  font-size: 12px;
+}
+.pick:hover,
+.pick:focus-visible {
+  background: #262a33;
+  border-color: var(--accent);
+}
+.pick-name {
+  flex: 1;
+}
+.machine.drop-ok,
+.silo.drop-ok {
+  border-color: var(--ok);
+  box-shadow: 0 0 0 2px #3ad86a55;
+}
+.machine.drop-bad,
+.silo.drop-bad {
+  border-color: var(--bad);
+  box-shadow: 0 0 0 2px #f0503a55;
+}
+
+.fuel-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.fuel-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+}
+.btn.eject {
+  padding: 1px 6px;
+}

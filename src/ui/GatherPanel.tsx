@@ -83,7 +83,7 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
             <span class="target-name">{target ? target.name : 'Click to start'}</span>
             {target && <Bar value={g.progress} max={target.hardness} kind="hit" label={`${g.progress}/${target.hardness}`} />}
           </button>
-          <p class="hint muted">Space to click · power {toolPower(state, toolKind)} per click</p>
+          <p class="hint muted">Hold Space to keep clicking · power {toolPower(state, toolKind)} per click</p>
 
           <div class="tool-slot">
             {slot && toolDef ? (

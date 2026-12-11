@@ -92,6 +92,8 @@ export interface GameState {
   /** Forcefield: fortron stored, capacity, and whether it's projected. */
   shield: { fortron: number; capacity: number; up: boolean };
   combat: { fired: number; hits: number; intercepted: number; damageDealt: number };
+  /** The last stack thrown away, so it can be undone for a short while. */
+  lastTrash?: { item: ItemId; n: number; tick: number } | null;
 }
 
 export function createState(seed: number): GameState {

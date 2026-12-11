@@ -4,6 +4,7 @@
 import { craft } from './crafting';
 import type { GameEvent } from './events';
 import { click, equip, setZone } from './gather';
+import { trash, undoTrash } from './inventory';
 import { armSilo, assembleLauncher, disarmSilo, dismantleLauncher } from './launchers';
 import { installUpgrade, loadMachine, pickUpMachine, placeMachine, refreshUnlocks, setAutoFeed, stepMachines, unloadMachine } from './machines';
 import type { GameState } from './state';
@@ -17,9 +18,11 @@ export type Action =
   | { t: 'place'; item: ItemId }
   | { t: 'pickup'; uid: number }
   | { t: 'load'; uid: number; item: ItemId; n: number; slot?: 'input' | 'fuel' | 'infuse' }
-  | { t: 'unload'; uid: number }
+  | { t: 'unload'; uid: number; slot: 'input' | 'fuel' }
   | { t: 'autofeed'; uid: number; on: boolean }
   | { t: 'upgrade'; uid: number; kind: 'speed' | 'energy' }
+  | { t: 'trash'; item: ItemId; n: number }
+  | { t: 'untrash' }
   | { t: 'assemble'; tier: number }
   | { t: 'dismantle'; uid: number }
   | { t: 'arm'; uid: number; item: ItemId }
@@ -52,13 +55,19 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
       loadMachine(state, a.uid, a.item, a.n, events, a.slot);
       break;
     case 'unload':
-      unloadMachine(state, a.uid);
+      unloadMachine(state, a.uid, a.slot, events);
       break;
     case 'autofeed':
       setAutoFeed(state, a.uid, a.on, events);
       break;
     case 'upgrade':
       installUpgrade(state, a.uid, a.kind, events);
+      break;
+    case 'trash':
+      trash(state, a.item, a.n, events);
+      break;
+    case 'untrash':
+      undoTrash(state, events);
       break;
     case 'assemble':
       assembleLauncher(state, a.tier, events);
@@ -70,7 +79,7 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
       armSilo(state, a.uid, a.item, events);
       break;
     case 'disarm':
-      disarmSilo(state, a.uid);
+      disarmSilo(state, a.uid, events);
       break;
     case 'fire':
       events.push({ type: 'error', message: 'Launching needs a match' });

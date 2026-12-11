@@ -114,7 +114,13 @@ export class GameStore {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return null;
       const s = JSON.parse(raw) as Match;
-      return s.version === 2 && Array.isArray(s.players) ? s : null;
+      if (s.version !== 2 || !Array.isArray(s.players)) return null;
+      // The stone pickaxe goal became the wooden pickaxe goal: anyone past it is past this too.
+      for (const p of s.players) {
+        const old = p.splits['stone_pick'];
+        if (old !== undefined && p.splits['wood_pick'] === undefined) p.splits['wood_pick'] = old;
+      }
+      return s;
     } catch {
       return null;
     }

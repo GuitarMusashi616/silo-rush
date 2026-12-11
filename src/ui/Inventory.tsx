@@ -1,4 +1,7 @@
+import { useState } from 'preact/hooks';
 import { getItem, ITEMS } from '../data/items';
+import { canUndoTrash } from '../core/inventory';
+import { dragged, dropped, endDrag, startDrag } from './drag';
 import { MACHINES } from '../data/machines';
 import type { GameState } from '../core/state';
 import type { ItemCategory } from '../core/types';
@@ -26,7 +29,19 @@ const ORDER: ItemCategory[] = [
   'food',
 ];
 
-export function Inventory({ store, state, onSelect }: { store: GameStore; state: GameState; onSelect: (item: string) => void }) {
+
+export function Inventory({
+  store,
+  state,
+  onSelect,
+  onUses,
+}: {
+  store: GameStore;
+  state: GameState;
+  onSelect: (item: string) => void;
+  onUses: (item: string) => void;
+}) {
+  const [over, setOver] = useState(false);
   const items = Object.entries(state.inv)
     .filter(([, n]) => n > 0)
     .sort(([a], [b]) => {
@@ -54,11 +69,14 @@ export function Inventory({ store, state, onSelect }: { store: GameStore; state:
               key={item}
               class={`slot cat-${def.category}`}
               data-inv={item}
-              title={`${def.name} ×${n} · click: ${action}`}
+              title={`${def.name} ×${n} · click: ${action} · right-click: uses · drag onto a machine to load it, or to the bin to throw away`}
+              draggable
+              onDragStart={(e) => startDrag(e, item)}
+              onDragEnd={endDrag}
               onClick={() => activate(item)}
               onContextMenu={(e) => {
                 e.preventDefault();
-                onSelect(item);
+                onUses(item);
               }}
             >
               <Icon item={item} size={30} />
@@ -67,7 +85,33 @@ export function Inventory({ store, state, onSelect }: { store: GameStore; state:
           );
         })}
       </div>
-      <p class="muted small">Click a tool to equip, a machine to place it, anything else for its recipes. Right-click: recipes.</p>
+      <div class="inv-foot">
+        <div
+          class={`trash ${over ? 'over' : ''}`}
+          data-trash
+          title="Drag a stack here to throw it away"
+          onDragOver={(e) => {
+            if (!dragged(e)) return;
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            const item = dropped(e);
+            if (item) store.dispatch({ t: 'trash', item, n: state.inv[item] ?? 0 });
+          }}
+        >
+          <span aria-hidden="true">🗑</span> {over ? 'Drop to throw away' : 'Drag here to throw away'}
+        </div>
+        {canUndoTrash(state) && state.lastTrash && (
+          <button class="btn small" onClick={() => store.dispatch({ t: 'untrash' })}>
+            ↶ Undo: {state.lastTrash.n} {getItem(state.lastTrash.item).name}
+          </button>
+        )}
+      </div>
+      <p class="muted small">Click a tool to equip, a machine to place it, anything else for its recipes. Right-click: what it's used in.</p>
     </Panel>
   );
 }

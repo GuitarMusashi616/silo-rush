@@ -4,13 +4,13 @@ import type { Goal } from '../core/types';
 
 export const GOALS: readonly Goal[] = [
   { id: 'table', item: 'crafting_table', n: 1, age: 'Stone Age', blurb: 'Chop wood, make planks, unlock 3×3 crafting.' },
-  { id: 'stone_pick', item: 'stone_pickaxe', n: 1, age: 'Stone Age', blurb: 'A stone pickaxe opens the Caves.' },
+  { id: 'wood_pick', item: 'wooden_pickaxe', n: 1, age: 'Stone Age', blurb: 'Your first pickaxe: mine stone and coal.' },
   { id: 'furnace', item: 'furnace', n: 1, age: 'Stone Age', blurb: 'Smelt your first ores.' },
   { id: 'iron_pick', item: 'iron_pickaxe', n: 1, age: 'Industrial', blurb: 'Iron tools reach the Deep Layers.' },
+  { id: 'heat_gen', item: 'heat_generator', n: 1, age: 'Industrial', blurb: 'Burns coal for 150 J/t. Every Mekanism machine runs on power, so build this first.' },
   { id: 'infuser', item: 'metallurgic_infuser', n: 1, age: 'Industrial', blurb: 'The heart of Mekanism: steel, circuits, alloys.' },
   { id: 'circuit', item: 'basic_circuit', n: 1, age: 'Mekanism', blurb: 'Osmium + redstone in the Infuser.' },
   { id: 'steel', item: 'steel_ingot', n: 4, age: 'Mekanism', blurb: 'Iron → enriched iron → steel dust → steel.' },
-  { id: 'heat_gen', item: 'heat_generator', n: 1, age: 'Mekanism', blurb: 'Power: 150 J/t from burning fuel.' },
   { id: 'enrich', item: 'enrichment_chamber', n: 1, age: 'Mekanism', blurb: 'Doubles every ore.' },
   { id: 'cube', item: 'basic_energy_cube', n: 1, age: 'Mekanism', blurb: 'Store 2,000,000 J for later.' },
   { id: 'factory', item: 'basic_smelting_factory', n: 1, age: 'Mekanism', blurb: 'Three smelts at once.' },

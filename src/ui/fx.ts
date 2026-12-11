@@ -184,6 +184,38 @@ function handle(events: GameEvent[]): void {
         });
         break;
       }
+      case 'unloaded':
+      case 'disarmed': {
+        const uid = e.uid;
+        const item = e.type === 'unloaded' ? e.stack.item : e.item;
+        const n = e.type === 'unloaded' ? e.stack.n : 1;
+        const from = el(`[data-machine="${uid}"], [data-silo="${uid}"]`)?.getBoundingClientRect();
+        if (!from) break;
+        afterRender(() => {
+          const to = invRect(item);
+          if (to) fly(item, from, to, { size: 22, onArrive: () => floatText(`+${n}`, to, 'plus') });
+        });
+        break;
+      }
+      case 'trashed': {
+        const from = invRect(e.item);
+        if (!from) break;
+        afterRender(() => {
+          const to = el('[data-trash]')?.getBoundingClientRect();
+          if (to) fly(e.item, from, to, { size: 24, onArrive: () => pulse('[data-trash]', 'gulp') });
+          floatText(`-${e.n}`, from, 'minus');
+        });
+        break;
+      }
+      case 'untrashed': {
+        const from = el('[data-trash]')?.getBoundingClientRect();
+        if (!from) break;
+        afterRender(() => {
+          const to = invRect(e.item);
+          if (to) fly(e.item, from, to, { size: 24, onArrive: () => floatText(`+${e.n}`, to, 'plus') });
+        });
+        break;
+      }
       case 'toolBroke':
         toast(
           e.replacedWith

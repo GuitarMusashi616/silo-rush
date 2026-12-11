@@ -197,3 +197,96 @@ describe('planner', () => {
     expect(leaves).toContain('iron_ore');
   });
 });
+
+describe('unloading machines', () => {
+  it('returns the input queue and the item being smelted', () => {
+    const s = createState(9);
+    add(s, 'furnace', 1);
+    add(s, 'iron_ore', 5);
+    add(s, 'coal', 3);
+    applyAction(s, { t: 'place', item: 'furnace' });
+    const uid = s.machines[0]!.uid;
+    applyAction(s, { t: 'load', uid, item: 'iron_ore', n: 5 });
+    applyAction(s, { t: 'load', uid, item: 'coal', n: 3 });
+    run(s, 50); // one ore is mid-smelt
+    expect(s.inv['iron_ore'] ?? 0).toBe(0);
+    const ev = applyAction(s, { t: 'unload', uid, slot: 'input' });
+    expect(ev).toContainEqual({ type: 'unloaded', uid, stack: { item: 'iron_ore', n: 5 } });
+    expect(s.inv['iron_ore']).toBe(5);
+    expect(s.machines[0]!.slots.every((x) => x.item === null)).toBe(true);
+    applyAction(s, { t: 'unload', uid, slot: 'fuel' });
+    expect(s.inv['coal']).toBe(2); // one coal is already burning
+    run(s, 400);
+    expect(s.inv['iron_ingot'] ?? 0).toBe(0);
+  });
+
+  it('swaps fuel when a different fuel is loaded', () => {
+    const s = createState(11);
+    add(s, 'furnace', 1);
+    add(s, 'coal', 6);
+    add(s, 'planks', 4);
+    applyAction(s, { t: 'place', item: 'furnace' });
+    const uid = s.machines[0]!.uid;
+    applyAction(s, { t: 'load', uid, item: 'coal', n: 6 });
+    const ev = applyAction(s, { t: 'load', uid, item: 'planks', n: 4 });
+    expect(ev).toContainEqual({ type: 'unloaded', uid, stack: { item: 'coal', n: 6 } });
+    expect(s.inv['coal']).toBe(6);
+    expect(s.machines[0]!.fuel).toEqual({ item: 'planks', n: 4 });
+  });
+
+  it('refunds infuse for a cancelled infusion', () => {
+    const s = createState(10);
+    add(s, 'metallurgic_infuser', 1);
+    add(s, 'iron_ingot', 2);
+    add(s, 'coal', 1);
+    applyAction(s, { t: 'place', item: 'metallurgic_infuser' });
+    const m = s.machines[0]!;
+    applyAction(s, { t: 'load', uid: m.uid, item: 'coal', n: 1 });
+    applyAction(s, { t: 'load', uid: m.uid, item: 'iron_ingot', n: 2 });
+    m.infuse!.amount = 10;
+    step(s); // starts one infusion (consumes 10 carbon)
+    expect(m.slots[0]!.item).toBe('iron_ingot');
+    applyAction(s, { t: 'unload', uid: m.uid, slot: 'input' });
+    expect(s.inv['iron_ingot']).toBe(2);
+    expect(m.infuse).toEqual({ type: 'carbon', amount: 10 });
+  });
+});
+
+describe('infuser recipe choice', () => {
+  it('iron + carbon makes enriched iron, iron + redstone makes enriched alloy', () => {
+    for (const [fuel, out] of [['coal', 'enriched_iron'], ['redstone', 'enriched_alloy']] as const) {
+      const s = createState(11);
+      add(s, 'metallurgic_infuser', 1);
+      add(s, 'heat_generator', 1);
+      add(s, 'iron_ingot', 1);
+      add(s, fuel, 1);
+      add(s, 'charcoal', 4);
+      applyAction(s, { t: 'place', item: 'metallurgic_infuser' });
+      applyAction(s, { t: 'place', item: 'heat_generator' });
+      const [inf, gen] = s.machines;
+      applyAction(s, { t: 'load', uid: gen!.uid, item: 'charcoal', n: 4 });
+      applyAction(s, { t: 'load', uid: inf!.uid, item: fuel, n: 1 });
+      applyAction(s, { t: 'load', uid: inf!.uid, item: 'iron_ingot', n: 1 });
+      run(s, 210);
+      expect(s.inv[out]).toBe(1);
+    }
+  });
+});
+
+describe('throwing items away', () => {
+  it('removes the stack and can be undone for 10 seconds', () => {
+    const s = createState(12);
+    add(s, 'cobblestone', 30);
+    expect(applyAction(s, { t: 'trash', item: 'cobblestone', n: 50 })).toContainEqual({ type: 'trashed', item: 'cobblestone', n: 30 });
+    expect(s.inv['cobblestone']).toBeUndefined();
+    applyAction(s, { t: 'untrash' });
+    expect(s.inv['cobblestone']).toBe(30);
+    applyAction(s, { t: 'untrash' }); // only once
+    expect(s.inv['cobblestone']).toBe(30);
+
+    applyAction(s, { t: 'trash', item: 'cobblestone', n: 5 });
+    run(s, 201);
+    applyAction(s, { t: 'untrash' });
+    expect(s.inv['cobblestone']).toBe(25);
+  });
+});

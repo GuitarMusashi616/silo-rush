@@ -18,6 +18,30 @@ export function add(state: GameState, item: ItemId, n: number, events?: GameEven
   }
 }
 
+/** Ticks during which throwing something away can be undone (10 s). */
+export const UNDO_TRASH_TICKS = 200;
+
+/** Throw items away for good (undoable for a few seconds). */
+export function trash(state: GameState, item: ItemId, n: number, events: GameEvent[]): void {
+  const amount = Math.min(Math.floor(n), state.inv[item] ?? 0);
+  if (amount <= 0) return;
+  take(state, item, amount);
+  state.lastTrash = { item, n: amount, tick: state.tick };
+  events.push({ type: 'trashed', item, n: amount });
+}
+
+export function canUndoTrash(state: GameState): boolean {
+  return !!state.lastTrash && state.tick - state.lastTrash.tick <= UNDO_TRASH_TICKS;
+}
+
+export function undoTrash(state: GameState, events: GameEvent[]): void {
+  if (!canUndoTrash(state)) return;
+  const { item, n } = state.lastTrash!;
+  state.lastTrash = null;
+  add(state, item, n, events);
+  events.push({ type: 'untrashed', item, n });
+}
+
 /** Removes n items; returns false (and changes nothing) if there are not enough. */
 export function take(state: GameState, item: ItemId, n: number): boolean {
   const have = state.inv[item] ?? 0;

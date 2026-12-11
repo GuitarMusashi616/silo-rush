@@ -12,12 +12,16 @@ export type GameEvent =
   | { type: 'placed'; uid: number; item: ItemId }
   | { type: 'pickedUp'; uid: number; item: ItemId }
   | { type: 'loaded'; uid: number; stack: Stack; slot: 'input' | 'fuel' | 'infuse' }
+  | { type: 'unloaded'; uid: number; stack: Stack }
+  | { type: 'trashed'; item: ItemId; n: number }
+  | { type: 'untrashed'; item: ItemId; n: number }
   | { type: 'unlock'; key: string }
   | { type: 'split'; key: string; tick: number }
   | { type: 'error'; message: string }
   // Combat. `side` is the player index the event is about (0 = the local player).
   | { type: 'assembled'; side: number; uid: number; tier: number }
   | { type: 'armed'; side: number; uid: number; item: ItemId }
+  | { type: 'disarmed'; side: number; uid: number; item: ItemId }
   | { type: 'launched'; side: number; uid: number; missile: number; item: ItemId; eta: number }
   | { type: 'detected'; side: number; missile: number; item: ItemId; eta: number }
   | { type: 'abmFired'; side: number; missile: number; item: ItemId }

@@ -57,9 +57,10 @@ export function armSilo(state: GameState, uid: number, item: ItemId, events: Gam
   events.push({ type: 'armed', side: 0, uid, item });
 }
 
-export function disarmSilo(state: GameState, uid: number): void {
+export function disarmSilo(state: GameState, uid: number, events: GameEvent[]): void {
   const s = state.silos.find((x) => x.uid === uid);
   if (!s?.missile) return;
   add(state, s.missile, 1);
+  events.push({ type: 'disarmed', side: 0, uid, item: s.missile });
   s.missile = null;
 }

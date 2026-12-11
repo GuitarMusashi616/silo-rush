@@ -2,11 +2,53 @@ import { BALANCE } from '../data/balance';
 import { COMBAT } from '../data/combat';
 import { getItem } from '../data/items';
 import { getMachine, MACHINES } from '../data/machines';
+import { MACHINE_RECIPE_BY_ID } from '../core/crafting';
 import { findRecipe, isDay, opTime, slotFor, slotUsage } from '../core/machines';
 import type { GameState, MachineInstance } from '../core/state';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Bar, Icon, Panel } from './common';
+import { dragged, dropped } from './drag';
 import { fmt } from './format';
 import type { GameStore } from './store';
+
+const PROCESS_RECIPE = (id: string) => MACHINE_RECIPE_BY_ID.get(id);
+
+const SLOT_ORDER: Record<'input' | 'fuel' | 'infuse', number> = { input: 0, infuse: 1, fuel: 2 };
+const SLOT_LABEL: Record<'input' | 'fuel' | 'infuse', string> = { input: 'Process', infuse: 'Infuse', fuel: 'Fuel' };
+
+/** Every item in storage that fits the machine, grouped by slot, with search. */
+function LoadPicker({ m, options, onPick, onClose }: { m: MachineInstance; options: Array<[string, number]>; onPick: (id: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('input, button')?.focus();
+  }, []);
+  const s = q.trim().toLowerCase();
+  const list = s ? options.filter(([id]) => getItem(id).name.toLowerCase().includes(s)) : options;
+  const groups = (['input', 'infuse', 'fuel'] as const)
+    .map((slot) => [slot, list.filter(([id]) => slotFor(m, id) === slot)] as const)
+    .filter(([, items]) => items.length > 0);
+  return (
+    <div class="load-picker" ref={ref} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      {options.length > 8 && (
+        <input class="search" type="search" placeholder="Find an item…" value={q} onInput={(e) => setQ(e.currentTarget.value)} aria-label="Find an item to load" />
+      )}
+      {groups.map(([slot, items]) => (
+        <div key={slot} class="pick-group">
+          <div class="muted tiny">{SLOT_LABEL[slot]}</div>
+          {items.map(([id, n]) => (
+            <button key={id} class="pick" onClick={() => onPick(id)}>
+              <Icon item={id} size={18} />
+              <span class="pick-name">{getItem(id).name}</span>
+              <span class="muted tiny">{fmt(n)}</span>
+            </button>
+          ))}
+        </div>
+      ))}
+      {groups.length === 0 && <p class="muted tiny">No match.</p>}
+    </div>
+  );
+}
 
 const STATUS: Record<MachineInstance['status'], [string, string]> = {
   idle: ['Idle', 'idle'],
@@ -56,13 +98,39 @@ export function MachinesPanel({ store, state }: { store: GameStore; state: GameS
 function MachineCard({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
   const def = getMachine(m.item)!;
   const [label, tone] = STATUS[m.status];
+  const [picking, setPicking] = useState(false);
+  const [drop, setDrop] = useState<'' | 'ok' | 'bad'>('');
+  // Everything in storage that fits this machine: its current input first, then
+  // inputs before infuse and fuel, then bigger stacks.
   const options = Object.entries(state.inv)
     .filter(([id, n]) => n > 0 && slotFor(m, id) !== null)
-    .sort(([a, na], [b, nb]) => Number(b === m.feedItem) - Number(a === m.feedItem) || nb - na)
-    .slice(0, 6);
+    .sort(
+      ([a, na], [b, nb]) =>
+        Number(b === m.feedItem) - Number(a === m.feedItem) || SLOT_ORDER[slotFor(m, a)!] - SLOT_ORDER[slotFor(m, b)!] || nb - na,
+    );
+  const quick = options.slice(0, 5);
+  const loadAll = (item: string) => store.dispatch({ t: 'load', uid: m.uid, item, n: BALANCE.queuePerSlot * Math.max(1, def.slots) });
 
   return (
-    <article class={`machine kind-${def.kind}`} data-machine={m.uid}>
+    <article
+      class={`machine kind-${def.kind} ${drop ? `drop-${drop}` : ''}`}
+      data-machine={m.uid}
+      onDragOver={(e) => {
+        const item = dragged(e);
+        if (!item) return;
+        e.preventDefault();
+        setDrop(slotFor(m, item) ? 'ok' : 'bad');
+      }}
+      onDragLeave={(e) => {
+        if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDrop('');
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDrop('');
+        const item = dropped(e);
+        if (item) loadAll(item);
+      }}
+    >
       <header class="machine-head">
         <Icon item={m.item} size={26} />
         <span class="machine-name">{getItem(m.item).name}</span>
@@ -72,8 +140,8 @@ function MachineCard({ store, state, m }: { store: GameStore; state: GameState; 
         </button>
       </header>
 
-      {def.kind === 'processor' && <ProcessorBody state={state} m={m} />}
-      {def.kind === 'generator' && <GeneratorBody state={state} m={m} />}
+      {def.kind === 'processor' && <ProcessorBody store={store} state={state} m={m} />}
+      {def.kind === 'generator' && <GeneratorBody store={store} state={state} m={m} />}
       {def.kind === 'defense' && <DefenseBody state={state} m={m} />}
       {def.kind === 'storage' && <p class="small">Stores {fmt(def.capacity ?? 0)} J for the grid.</p>}
       {def.kind === 'logistics' && <p class="small">Auto-feed is on for the base: machines pull their inputs from storage.</p>}
@@ -81,18 +149,35 @@ function MachineCard({ store, state, m }: { store: GameStore; state: GameState; 
       {options.length > 0 && (
         <div class="load-row">
           <span class="muted small">Load:</span>
-          {options.map(([id, n]) => (
-            <button
-              key={id}
-              class="load-btn"
-              title={`Load ${getItem(id).name} (${slotFor(m, id)})`}
-              onClick={() => store.dispatch({ t: 'load', uid: m.uid, item: id, n: BALANCE.queuePerSlot * Math.max(1, def.slots) })}
-            >
+          {quick.map(([id, n]) => (
+            <button key={id} class="load-btn" title={`Load ${getItem(id).name} (${slotFor(m, id)})`} onClick={() => loadAll(id)}>
               <Icon item={id} size={18} />
               <span class="count">{fmt(n)}</span>
             </button>
           ))}
+          <button
+            class={`load-btn more ${picking ? 'active' : ''}`}
+            aria-expanded={picking}
+            title={`Choose from everything that fits (${options.length})`}
+            onClick={() => setPicking(!picking)}
+          >
+            ＋{options.length > quick.length ? <span class="count">{options.length}</span> : null}
+          </button>
         </div>
+      )}
+      {picking && options.length > 0 && (
+        <LoadPicker
+          m={m}
+          options={options}
+          onPick={(id) => {
+            loadAll(id);
+            setPicking(false);
+          }}
+          onClose={() => setPicking(false)}
+        />
+      )}
+      {options.length === 0 && (def.kind === 'processor' || def.burnsFuel || def.genKind === 'burn' || def.genKind === 'bio') && (
+        <p class="muted tiny">Nothing in storage fits. Drag items here from Storage to load them.</p>
       )}
 
       {def.kind === 'processor' && (
@@ -129,25 +214,31 @@ function MachineCard({ store, state, m }: { store: GameStore; state: GameState; 
   );
 }
 
-function ProcessorBody({ state, m }: { state: GameState; m: MachineInstance }) {
+function ProcessorBody({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
   const def = getMachine(m.item)!;
   const shown = m.input?.item ?? m.slots.find((s) => s.item)?.item ?? m.feedItem;
-  const recipe = shown ? findRecipe(def, shown) : undefined;
+  const running = m.slots.find((s) => s.recipe)?.recipe;
+  const recipe = (running ? PROCESS_RECIPE(running) : undefined) ?? (shown ? findRecipe(def, shown, m.infuse?.type) : undefined);
   const working = m.slots.filter((s) => s.item).length;
   const secs = opTime(def, m) / 1000 / BALANCE.ticksPerSecond;
   return (
     <>
       <div class="flow">
-        <div class="flow-in">
-          {m.input ? (
-            <>
-              <Icon item={m.input.item} size={24} />
-              <span class="count">{m.input.n}</span>
-            </>
-          ) : (
+        {m.input || working > 0 ? (
+          <button
+            class="flow-in unloadable"
+            title={`Unload ${getItem(m.input?.item ?? m.slots.find((s) => s.item)!.item!).name} back to storage (cancels the current operation)`}
+            onClick={() => store.dispatch({ t: 'unload', uid: m.uid, slot: 'input' })}
+          >
+            <Icon item={m.input?.item ?? m.slots.find((s) => s.item)!.item!} size={24} />
+            <span class="count">{(m.input?.n ?? 0) + working}</span>
+            <span class="unload-hint" aria-hidden="true">⏏</span>
+          </button>
+        ) : (
+          <div class="flow-in">
             <span class="muted small">empty</span>
-          )}
-        </div>
+          </div>
+        )}
         <div class="flow-slots">
           {m.slots.map((s, i) => (
             <Bar key={i} value={s.progress} max={s.required || 1} kind={s.item ? 'work' : 'empty'} />
@@ -156,7 +247,7 @@ function ProcessorBody({ state, m }: { state: GameState; m: MachineInstance }) {
             {secs.toFixed(1)}s/op{def.slots > 1 ? ` ×${def.slots}` : ''}
           </span>
         </div>
-        <div class="flow-out">
+        <div class="flow-out" title="Finished items go straight to storage">
           {recipe ? (
             <>
               <Icon item={recipe.out.item} size={24} />
@@ -165,19 +256,14 @@ function ProcessorBody({ state, m }: { state: GameState; m: MachineInstance }) {
           ) : (
             <span class="muted small">—</span>
           )}
+          <span class="to-storage">to storage</span>
         </div>
       </div>
       {def.burnsFuel && (
         <div class="sub-row">
           <span title="Fuel" aria-hidden="true">🔥</span>
           <Bar value={m.burnLeft} max={m.burnTotal || 1} kind="fuel" />
-          {m.fuel ? (
-            <span class="small">
-              <Icon item={m.fuel.item} size={16} /> {m.fuel.n}
-            </span>
-          ) : (
-            <span class="muted small">no fuel</span>
-          )}
+          <FuelStack store={store} m={m} empty="no fuel" />
         </div>
       )}
       {def.process === 'infusing' && (
@@ -198,7 +284,7 @@ function ProcessorBody({ state, m }: { state: GameState; m: MachineInstance }) {
   );
 }
 
-function GeneratorBody({ state, m }: { state: GameState; m: MachineInstance }) {
+function GeneratorBody({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
   const def = getMachine(m.item)!;
   let now = 0;
   if (m.status === 'running') {
@@ -215,13 +301,7 @@ function GeneratorBody({ state, m }: { state: GameState; m: MachineInstance }) {
         <div class="sub-row">
           <span aria-hidden="true">🔥</span>
           <Bar value={m.burnLeft} max={m.burnTotal || 1} kind="fuel" />
-          {m.fuel ? (
-            <span class="small">
-              <Icon item={m.fuel.item} size={16} /> {m.fuel.n}
-            </span>
-          ) : (
-            <span class="muted small">{def.genKind === 'bio' ? 'needs bio fuel' : 'needs fuel'}</span>
-          )}
+          <FuelStack store={store} m={m} empty={def.genKind === 'bio' ? 'needs bio fuel' : 'needs fuel'} />
         </div>
       )}
       {def.genKind === 'solar' && <div class="muted small">{isDay(state.tick) ? '☀ Daytime' : '☾ Night: no output'}</div>}
@@ -273,4 +353,31 @@ function DefenseBody({ state, m }: { state: GameState; m: MachineInstance }) {
         </>
       );
   }
+}
+
+function FuelStack({ store, m, empty }: { store: GameStore; m: MachineInstance; empty: string }) {
+  if (!m.fuel) {
+    return m.burnLeft > 0 ? (
+      <span class="muted small" title="The last piece of fuel is burning; it can't be taken back out">
+        last piece burning
+      </span>
+    ) : (
+      <span class="muted small">{empty}</span>
+    );
+  }
+  const name = getItem(m.fuel.item).name;
+  return (
+    <span class="fuel-slot">
+      <span class="fuel-count" title={`${m.fuel.n} ${name} waiting to burn`}>
+        <Icon item={m.fuel.item} size={16} /> {m.fuel.n}
+      </span>
+      <button
+        class="btn tiny eject"
+        title={`Take the ${m.fuel.n} ${name} back to storage (the piece already burning stays lit)`}
+        onClick={() => store.dispatch({ t: 'unload', uid: m.uid, slot: 'fuel' })}
+      >
+        ⏏ Eject
+      </button>
+    </span>
+  );
 }

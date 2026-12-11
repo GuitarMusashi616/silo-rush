@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { CONTEXTS } from '../data/gathering';
 import { GOALS } from '../data/goals';
 import { requirementTree, type ReqNode } from '../core/planner';
@@ -14,11 +14,24 @@ import { useStore, type GameStore } from './store';
 import { GameOverDialog, NewGameDialog } from './Dialogs';
 import { WarRoom } from './WarRoom';
 
+/** Clicks per second while Space is held: about as fast as quick tapping. */
+const HOLD_CLICKS_PER_SECOND = 10;
+
 export function App({ store }: { store: GameStore }) {
   const state = useStore(store);
   const [ctx, setCtx] = useState<ContextId>('woodcutting');
   const [pinned, setPinned] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [usesOf, setUsesOf] = useState<string | null>(null);
+  const showUses = (item: string) => {
+    setSelected(item);
+    setUsesOf(item);
+    requestAnimationFrame(() => document.querySelector('.book')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
+  const showRecipes = (item: string | null) => {
+    setSelected(item);
+    setUsesOf(null);
+  };
   const [lastCraft, setLastCraft] = useState<LastCraft | null>(null);
   const [setup, setSetup] = useState(store.match.tick === 0);
 
@@ -39,24 +52,48 @@ export function App({ store }: { store: GameStore }) {
     [store],
   );
 
-  // Keyboard: 1-5 switch gathering context, Space/Enter clicks.
+  // Keyboard: 1-5 switch gathering context. Space clicks; hold it to keep clicking.
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    let timer = 0;
+    const stop = () => {
+      window.clearInterval(timer);
+      timer = 0;
+    };
+    const typing = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || document.querySelector('.modal')) return;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || !!document.querySelector('.modal');
+    };
+    const onDown = (e: KeyboardEvent) => {
+      if (typing(e)) return;
       const n = Number(e.key);
       if (n >= 1 && n <= CONTEXTS.length) {
         setCtx(CONTEXTS[n - 1]!.id);
         return;
       }
-      if (e.code === 'Space') {
-        e.preventDefault();
-        if (!e.repeat) store.dispatch({ t: 'click', ctx });
-      }
+      if (e.code !== 'Space') return;
+      e.preventDefault();
+      if (e.repeat || timer) return; // the interval does the clicking while held
+      store.dispatch({ t: 'click', ctx: ctxRef.current });
+      timer = window.setInterval(() => store.dispatch({ t: 'click', ctx: ctxRef.current }), 1000 / HOLD_CLICKS_PER_SECOND);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [store, ctx]);
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      // Stop the browser "pressing" a focused button on Space release.
+      if (!typing(e)) e.preventDefault();
+      stop();
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', stop);
+    return () => {
+      stop();
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', stop);
+    };
+  }, [store]);
 
   // Items in the current goal's tree float to the top of "Craft now".
   const goal = GOALS.find((g) => g.id === pinned) ?? GOALS.find((g) => state.splits[g.id] === undefined);
@@ -94,7 +131,7 @@ export function App({ store }: { store: GameStore }) {
       <main class="columns">
         <div class="col col-left">
           <GatherPanel store={store} state={state} ctx={ctx} setCtx={setCtx} />
-          <Inventory store={store} state={state} onSelect={setSelected} />
+          <Inventory store={store} state={state} onSelect={showRecipes} onUses={showUses} />
         </div>
         <div class="col col-mid">
           <WarRoom store={store} state={state} />
@@ -102,9 +139,9 @@ export function App({ store }: { store: GameStore }) {
           <Workbench last={lastCraft} state={state} />
         </div>
         <div class="col col-right">
-          <GoalsPanel store={store} state={state} pinned={pinned} setPinned={setPinned} onSelect={setSelected} />
+          <GoalsPanel store={store} state={state} pinned={pinned} setPinned={setPinned} onSelect={showRecipes} />
           <CraftableList store={store} state={state} focus={focus} />
-          <RecipeBook store={store} state={state} selected={selected} onSelect={setSelected} />
+          <RecipeBook store={store} state={state} selected={selected} onSelect={setSelected} usesOf={usesOf} setUsesOf={setUsesOf} />
         </div>
       </main>
       <StatusBar state={state} />
