@@ -2275,3 +2275,335 @@ button.link {
   color: var(--text);
   filter: none;
 }
+
+/* ── Base grid: cells, lanes, sides ──────────────────────────────────── */
+.machine-grid {
+  gap: 10px;
+}
+.machine {
+  position: relative;
+  min-width: 0;
+  padding: 7px;
+  gap: 5px;
+}
+.machine-head {
+  gap: 4px;
+  min-width: 0;
+}
+.machine-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+.x.cfg.on {
+  color: var(--accent);
+}
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.status-row .activity {
+  flex: 1;
+  margin: 0;
+}
+.cell-empty {
+  min-height: 72px;
+  border: 1px dashed #2c313b;
+  border-radius: 8px;
+  opacity: 0.5;
+}
+.cell-empty.over {
+  border-color: var(--accent);
+  background: #1c2a3a;
+  opacity: 1;
+}
+.lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.lane {
+  display: grid;
+  grid-template-columns: 52px 1fr 26px;
+  align-items: center;
+  gap: 5px;
+}
+.lane-in,
+.fuel-slot {
+  height: 30px;
+  min-width: 52px;
+  background: #121418;
+  border: 1px solid #2c313b;
+  border-left: 3px solid var(--port, #2c313b);
+  border-radius: 6px;
+}
+.fuel-slot {
+  min-width: 48px;
+}
+.lane-in .count,
+.fuel-slot .count,
+.out-stack .count {
+  font-size: 11px;
+  font-weight: 600;
+}
+.lane-bar .bar {
+  height: 8px;
+}
+.lane-out {
+  display: flex;
+  justify-content: center;
+}
+.slot-btn.fed {
+  box-shadow: inset 0 0 0 1px #3a8a50;
+}
+.fed-mark {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.feed-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 2px;
+}
+.pick-row.chosen .pick {
+  outline: 1px solid var(--ok);
+}
+.out-buffer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 3px 6px;
+  background: #121418;
+  border: 1px solid #2c313b;
+  border-left: 3px solid var(--port);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.out-stack {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.side-tab {
+  position: absolute;
+  display: flex;
+  gap: 2px;
+  pointer-events: none;
+}
+.side-tab span {
+  border-radius: 2px;
+}
+.side-up,
+.side-down {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.side-up {
+  top: -6px;
+}
+.side-down {
+  bottom: -6px;
+}
+.side-up span,
+.side-down span {
+  width: 16px;
+  height: 5px;
+}
+.side-left,
+.side-right {
+  top: 50%;
+  transform: translateY(-50%);
+  flex-direction: column;
+}
+.side-left {
+  left: -6px;
+}
+.side-right {
+  right: -6px;
+}
+.side-left span,
+.side-right span {
+  width: 5px;
+  height: 16px;
+}
+.side-config {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px;
+  background: #121418;
+  border-radius: 6px;
+}
+.side-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+}
+.port-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex: none;
+}
+.side-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-btns {
+  display: flex;
+  gap: 2px;
+}
+.side-btns button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  font-size: 11px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.side-btns button.on {
+  color: #fff;
+  border-color: transparent;
+}
+.side-btns button.on:first-child {
+  background: #3a404c;
+}
+.chip.unknown {
+  opacity: 0.55;
+  border-style: dashed;
+  cursor: help;
+}
+
+/* ── Village trades ──────────────────────────────────────────────────── */
+.trades {
+  margin-top: 8px;
+  padding: 6px;
+  background: var(--panel-2);
+  border: 1px solid #3a5a3a;
+  border-radius: 8px;
+}
+.trades .tabs.small .tab {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+.trade-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 4px;
+}
+.trade {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  background: #121418;
+  border: 1px solid #2c313b;
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+}
+.trade:hover:not(:disabled) {
+  border-color: var(--ok);
+}
+.trade:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.trade-stack {
+  position: relative;
+  display: inline-flex;
+}
+.trade-stack .count {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  font-size: 10px;
+  font-weight: 700;
+  text-shadow: 0 0 2px #000, 0 0 2px #000;
+}
+.trade .arrow {
+  color: var(--muted);
+}
+.machine {
+  container-type: inline-size;
+}
+.side-row {
+  flex-wrap: wrap;
+}
+@container (max-width: 170px) {
+  .side-label {
+    flex-basis: 60%;
+  }
+  .side-btns {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .side-btns button {
+    width: 18px;
+    height: 18px;
+  }
+  .machine-name {
+    font-size: 11px;
+  }
+  .lane {
+    grid-template-columns: 46px 1fr 20px;
+    gap: 3px;
+  }
+  .lane-in {
+    min-width: 46px;
+  }
+  .load-btn {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+/* ── Audio controls ──────────────────────────────────────────────────── */
+.audio-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 8px;
+}
+.icon-btn {
+  min-width: 30px;
+  padding: 2px 6px;
+}
+.song-pick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.song-pick select {
+  max-width: 190px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 2px 4px;
+  font-size: 12px;
+}

@@ -208,8 +208,24 @@ export function hurt(state: GameState, damage: number, source: string, events: G
 function die(state: GameState, source: string, events: GameEvent[]): void {
   const lost = levelInfo(state.player.xp).level;
   const eatChoice = state.player.eat;
-  // You keep your storage (it's at the base), but lose your experience.
+  // You keep your storage (it's at the base), but lose your experience, and
+  // everything you carry takes a beating.
   state.player = { ...newPlayer(), dead: SURVIVAL.respawnTicks, eat: eatChoice, hp: 0 };
+  const worn: Array<[Partial<Record<string, ToolSlot>>, string]> = [
+    ...Object.keys(state.equipped).map((k) => [state.equipped as Partial<Record<string, ToolSlot>>, k] as [Partial<Record<string, ToolSlot>>, string]),
+    ...Object.keys(state.armor).map((k) => [state.armor as Partial<Record<string, ToolSlot>>, k] as [Partial<Record<string, ToolSlot>>, string]),
+  ];
+  for (const [holder, key] of worn) {
+    const slot = holder[key];
+    if (!slot) continue;
+    const def = getItem(slot.item);
+    const max = maxUses(def);
+    slot.damage = Math.min(def.powered ? max : max + 1, slot.damage + Math.ceil((max * SURVIVAL.deathWear) / 100));
+    if (!def.powered && slot.damage >= max) {
+      delete holder[key];
+      events.push({ type: 'toolBroke', item: slot.item, replacedWith: null });
+    }
+  }
   state.fight = null;
   for (const g of Object.values(state.gather)) {
     g.target = null;
@@ -480,6 +496,24 @@ export function bookQuote(slot: ToolSlot, book: ItemId): { ench: Record<string, 
   if (level === had) return null;
   const rarity = e.weight >= 5 ? 1 : e.weight >= 2 ? 2 : 4;
   return { ench: { ...(slot.ench ?? {}), [b.ench]: level }, cost: level * rarity + workCost(slot) };
+}
+
+/** Two copies of the same enchanted book make one of the next level (vanilla anvil). */
+export function mergeQuote(book: ItemId): { result: ItemId; cost: number } | null {
+  const b = parseBook(book);
+  const e = b && ENCHANTS.find((x) => x.id === b.ench);
+  if (!b || !e || b.level >= e.max) return null;
+  const rarity = e.weight >= 5 ? 1 : e.weight >= 2 ? 2 : 4;
+  return { result: bookId(b.ench, b.level + 1), cost: Math.max(1, Math.ceil(((b.level + 1) * rarity) / 2)) };
+}
+
+export function anvilMerge(state: GameState, book: ItemId, events: GameEvent[]): void {
+  const q = mergeQuote(book);
+  if (!q || !hasBlock(state, 'anvil') || (state.inv[book] ?? 0) < 2) return;
+  if (!payLevels(state, q.cost, events)) return;
+  take(state, book, 2);
+  add(state, q.result, 1, events);
+  events.push({ type: 'enchanted', item: q.result, ench: {} });
 }
 
 export function anvilRepair(state: GameState, target: EnchantTarget, events: GameEvent[]): void {

@@ -29,6 +29,8 @@ export const SURVIVAL = {
   hungerEffect: 25,
   /** Poison: half a heart every this many ticks, never below half a heart. */
   poisonTicks: 25,
+  /** Dying wears everything you carry by this % of its durability. */
+  deathWear: 20,
   /** Powered gear recharges from the base grid at this many J/t. */
   rechargePerTick: 2000,
 } as const;

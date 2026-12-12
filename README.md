@@ -10,13 +10,22 @@ missile launchers, and flatten the rival's base before it flattens yours.
 
 - **Gather:** click the target (or hold **Space**) to mine, chop, hunt and
   fish. Keys **1–5** switch between gathering areas. Better tools reach
-  better zones.
+  better zones. New biomes (River, Village, Taiga, Desert, Jungle, Dark
+  Forest) turn up by chance while you gather and stay found; a Compass in
+  storage doubles the odds and a Map quadruples them. Villagers in a Village
+  trade for emeralds.
 - **Craft:** use the recipe book (starts on "Craftable now"), or craft by hand
   on the workbench: drag items from Storage into the 3×3 grid and press
   Craft. Click an ingredient in a recipe to jump to its recipe.
-- **Machines:** place a furnace, then Mekanism machines and generators. Load
-  them with the Load buttons, the ＋ list, or by dragging a stack onto them
-  (hold Shift for half). Right-click a Load button to add one item.
+- **Machines:** place a furnace, then Mekanism machines and generators on the
+  3-wide base grid (drag a machine's grip to move or swap it). Click a slot
+  to load it, or tick **Auto-feed** there to keep it topped up from storage.
+  The ⇄ button sets which side each slot pulls from and where the output
+  goes, so machines can feed each other. Hoppers push their stack to a side;
+  Crates hold 32 stacks of one item for machines to pull from. Factories run
+  3, 5 or 7 lanes at once.
+- **Sound:** 🔊 mutes everything; pick a song or skip to the next one in the
+  top bar.
 - **Fight:** assemble a launcher (platform, frame, control panel), arm it
   with a missile and fire. Radar, anti-ballistic missiles, the EMP Tower and
   a forcefield keep you alive.
@@ -53,7 +62,8 @@ Every push to `main` is tested, built and deployed to GitHub Pages by
 Done: gathering with tools and durability, crafting (2×2 / 3×3, by recipe or
 by hand on the workbench), furnace and
 Mekanism machines, factories, generators, energy cubes, brownouts, speed and
-energy upgrades, auto-feed via the Logistical Sorter, the Nether portal unlock,
+energy upgrades, per-slot auto-feed and side configuration, hoppers and
+crates, biomes and village trades, synthesized sound and music, the Nether portal unlock,
 the goal tree with next-step hints, the recipe book and crafting animations.
 
 Combat: launchers assembled from platform + frame + panel (ranges 1,000 /

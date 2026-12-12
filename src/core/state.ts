@@ -66,24 +66,44 @@ export interface MachineSlot {
   required: number;
 }
 
+/** One input of a processor: its queue and the operation it feeds. Factories have 3, 5 or 7. */
+export interface Lane extends MachineSlot {
+  queue: Stack | null;
+}
+
+/** A side of a machine in the base grid. */
+export type Side = 'up' | 'down' | 'left' | 'right';
+
+/**
+ * A machine's ports: each input lane (in0, in1...), the fuel, the infuser's
+ * second input, a hopper's or crate's contents (store) and the output (out).
+ */
+export type PortId = `in${number}` | 'fuel' | 'infuse' | 'store' | 'out';
+
 export interface MachineInstance {
   uid: number;
   item: ItemId;
-  /** Queued input (single item type). */
+  /** Cell in the base grid (BASE_COLS wide), counted row by row. */
+  pos: number;
+  /** Enchanting Table: its bookshelves. Hopper and Crate: what they hold. */
   input: Stack | null;
   /** Queued fuel (furnace, heat generator, bio generator). */
   fuel: Stack | null;
   burnLeft: number;
   burnTotal: number;
   infuse: { type: InfuseType; amount: number } | null;
-  slots: MachineSlot[];
+  /** Processors: one per parallel operation. */
+  lanes: Lane[];
+  /** Finished items waiting to move to a neighbour (only when the output has a side or a neighbour pulls). */
+  out: Stack[];
+  /** The side each port faces: inputs take from there, the output pushes there. */
+  sides: Partial<Record<PortId, Side>>;
+  /** Auto-feed: the item each port keeps topping up from storage. */
+  feeds: Partial<Record<PortId, ItemId>>;
   speed: number;
   energy: number;
-  autoFeed: boolean;
-  /** What auto-feed pulls into the input queue. */
-  feedItem: ItemId | null;
   /** Status for the UI. */
-  status: 'idle' | 'running' | 'no-power' | 'no-fuel' | 'no-infuse' | 'no-input' | 'charging' | 'ready' | 'offline';
+  status: 'idle' | 'running' | 'no-power' | 'no-fuel' | 'no-infuse' | 'no-input' | 'charging' | 'ready' | 'offline' | 'blocked' | 'standby';
   /** Defenses: EMP Tower charge in joules. */
   charge: number;
   /** Output produced in total (for the card). */
@@ -132,6 +152,8 @@ export interface GameState {
   nextUid: number;
   power: PowerGrid;
   unlocks: Record<string, boolean>;
+  /** Biomes found so far, as "context:zone". */
+  biomes?: Record<string, boolean>;
   /** Tick at which each goal/milestone item was first obtained. */
   splits: Record<string, number>;
   stats: { clicks: number; crafts: number; gathered: number; smelted: number };
@@ -161,6 +183,7 @@ export function createState(seed: number): GameState {
     enchStash: {},
     fight: null,
     finds: {},
+    biomes: {},
     enchantSeed: (s * 2654435761) >>> 0,
     gather: {
       mining: { zone: 'surface', target: null, progress: 0 },
@@ -194,6 +217,10 @@ export function upgradeState(s: GameState): GameState {
   s.enchStash ??= {};
   s.enchantSeed ??= (s.seed * 2654435761) >>> 0;
   s.finds ??= {};
+  s.biomes ??= {};
+  // Wherever you already are stays open.
+  for (const [ctx, g] of Object.entries(s.gather)) s.biomes[`${ctx}:${g.zone}`] = true;
+  upgradeMachines(s);
   // The Night Fields became the Plains.
   if (s.gather.hunting.zone === 'night') s.gather.hunting = { zone: 'plains', target: null, progress: 0 };
   return s;
@@ -201,4 +228,43 @@ export function upgradeState(s: GameState): GameState {
 
 export function count(state: GameState, item: ItemId): number {
   return state.inv[item] ?? 0;
+}
+
+/** Saves from before lanes, sides and the base grid; the Logistical Sorter is gone (refunded). */
+function upgradeMachines(s: GameState): void {
+  const old = s.machines as unknown as Array<MachineInstance & { slots?: MachineSlot[]; feedItem?: ItemId | null; autoFeed?: boolean }>;
+  s.machines = [];
+  for (const [i, m] of old.entries()) {
+    if (m.item === 'logistical_sorter') {
+      s.inv['iron_ingot'] = (s.inv['iron_ingot'] ?? 0) + 7;
+      s.inv['basic_circuit'] = (s.inv['basic_circuit'] ?? 0) + 1;
+      s.inv['piston'] = (s.inv['piston'] ?? 0) + 1;
+      continue;
+    }
+    if (!m.lanes) {
+      const slots = m.slots ?? [];
+      m.lanes = slots.map((x) => ({ ...x, queue: null }));
+      // The old shared input queue goes to the first lane; the enchanting table keeps its shelves.
+      if (m.lanes.length > 0 && m.input) {
+        m.lanes[0]!.queue = m.input;
+        m.input = null;
+      }
+      if (m.autoFeed && m.feedItem && m.lanes.length > 0) m.feeds = { in0: m.feedItem };
+      delete m.slots;
+      delete m.feedItem;
+      delete m.autoFeed;
+    }
+    m.pos ??= i;
+    m.out ??= [];
+    m.sides ??= {};
+    m.feeds ??= {};
+    s.machines.push(m);
+  }
+  if (s.inv['logistical_sorter']) {
+    const n = s.inv['logistical_sorter'];
+    s.inv['iron_ingot'] = (s.inv['iron_ingot'] ?? 0) + 7 * n;
+    s.inv['basic_circuit'] = (s.inv['basic_circuit'] ?? 0) + n;
+    s.inv['piston'] = (s.inv['piston'] ?? 0) + n;
+    delete s.inv['logistical_sorter'];
+  }
 }

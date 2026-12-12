@@ -24,6 +24,8 @@ export type GameEvent =
   | { type: 'respawned' }
   | { type: 'exploded'; ctx: ContextId; target: string }
   | { type: 'discovered'; ctx: ContextId; zone: string }
+  | { type: 'biomeFound'; ctx: ContextId; zone: string }
+  | { type: 'traded'; id: string; times: number }
   | { type: 'findCleared'; ctx: ContextId; zone: string }
   | { type: 'ate'; item: ItemId }
   | { type: 'levelUp'; level: number }

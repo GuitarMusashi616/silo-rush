@@ -1,6 +1,6 @@
 import { CONTEXTS, getContext } from '../data/gathering';
 import { getItem } from '../data/items';
-import { activeTool, bestToolInInventory, canEnterZone, currentTarget, isContextUnlocked, toolPower, toolTier, zoneOf } from '../core/gather';
+import { activeTool, bestToolInInventory, biomeChance, biomeKnown, canEnterZone, currentTarget, isContextUnlocked, toolPower, toolTier, zoneOf } from '../core/gather';
 import type { GameState } from '../core/state';
 import { armorPoints, levelInfo, maxUses } from '../core/survival';
 import { isDay } from '../core/machines';
@@ -9,6 +9,8 @@ import { ITEMS } from '../data/items';
 import { SURVIVAL } from '../data/survival';
 import type { ContextId, GatherTarget } from '../core/types';
 import { Bar, Icon, Panel, TIER_NAMES, toolNeed } from './common';
+import { TRADES, VILLAGERS } from '../data/trades';
+import { useState } from 'preact/hooks';
 import { targetSvg } from './icons';
 import type { GameStore } from './store';
 
@@ -69,6 +71,13 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
           <div class="zones">
             {context.zones.map((z) => {
               if (z.temporary && state.finds?.[ctx]?.zone !== z.id) return null;
+              if (!biomeKnown(state, ctx, z)) {
+                return (
+                  <span key={z.id} class="chip unknown" title={`Undiscovered biome · ${(biomeChance(state) / 10).toFixed(1)}% a find${state.inv['map'] ? ' (Map)' : state.inv['compass'] ? ' (Compass)' : ''}`}>
+                    ?
+                  </span>
+                );
+              }
               const ok = canEnterZone(state, ctx, z);
               const left = z.temporary ? state.finds?.[ctx]?.left.length : 0;
               return (
@@ -153,6 +162,8 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
             )}
           </div>
 
+          {zone.id === 'village' && ctx === 'woodcutting' && <Trades store={store} state={state} />}
+
           <h3 class="sub">Possible finds</h3>
           <ul class="finds">
             {(zone.temporary ? zone.targets.filter((t) => state.finds?.[ctx]?.left.includes(t.id)) : zone.targets).map((t) => (
@@ -162,6 +173,51 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
         </>
       )}
     </Panel>
+  );
+}
+
+/** Villager trades: click to trade once, shift-click to trade as many times as you can. */
+function Trades({ store, state }: { store: GameStore; state: GameState }) {
+  const [who, setWho] = useState<string>(VILLAGERS[0]!);
+  return (
+    <div class="trades">
+      <div class="tabs small" role="tablist">
+        {VILLAGERS.map((v) => (
+          <button key={v} role="tab" aria-selected={v === who} class={`tab ${v === who ? 'active' : ''}`} onClick={() => setWho(v)}>
+            {v}
+          </button>
+        ))}
+      </div>
+      <ul class="trade-list">
+        {TRADES.filter((t) => t.villager === who).map((t) => {
+          const can = t.give.every((g) => (state.inv[g.item] ?? 0) >= g.n);
+          return (
+            <li key={t.id}>
+              <button
+                class="trade"
+                disabled={!can}
+                title="Shift-click: trade as many as you can"
+                onClick={(e) => store.dispatch({ t: 'trade', id: t.id, times: (e as MouseEvent).shiftKey ? 999 : 1 })}
+              >
+                {t.give.map((g) => (
+                  <span key={g.item} class="trade-stack">
+                    <Icon item={g.item} size={20} />
+                    <span class="count">{g.n}</span>
+                  </span>
+                ))}
+                <span class="arrow" aria-hidden="true">
+                  →
+                </span>
+                <span class="trade-stack">
+                  <Icon item={t.get.item} size={20} title={t.get.item === 'enchanted_book' ? 'A random enchanted book' : undefined} />
+                  {t.get.n > 1 && <span class="count">{t.get.n}</span>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

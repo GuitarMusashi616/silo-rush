@@ -1,45 +1,106 @@
-import { MAX_SHELVES } from '../data/enchants';
 // Machine and power-grid simulation, one tick at a time (20 ticks per second).
+//
+// The base is a grid BASE_COLS wide. Each machine has ports: its input lanes
+// (factories run 3, 5 or 7 side by side), fuel, the infuser's second input, a
+// hopper's or crate's contents, and its output. A port can face a side: an
+// input then takes from the neighbour there, and the output pushes into it.
+// A port can also auto-feed: it keeps topping itself up from storage.
 import { BALANCE } from '../data/balance';
 import { COMBAT } from '../data/combat';
+import { MAX_SHELVES } from '../data/enchants';
 import { ITEMS, getItem } from '../data/items';
 import { MACHINES, getMachine } from '../data/machines';
 import { MACHINE_RECIPE_BY_ID, PROCESS_BY_INPUT } from './crafting';
 import type { GameEvent } from './events';
 import { add, take } from './inventory';
-import type { GameState, MachineInstance } from './state';
+import type { GameState, Lane, MachineInstance, PortId, Side } from './state';
 import type { InfuseType, ItemId, MachineDef, MachineRecipe, Stack } from './types';
 
-export function placeMachine(state: GameState, item: ItemId, events: GameEvent[], before: number | null = null): MachineInstance | null {
+export type Port = 'input' | 'fuel' | 'infuse' | 'store';
+
+const COLS = BALANCE.baseCols;
+
+// ── Layout ──────────────────────────────────────────────────────────────────
+
+export function firstFreeCell(state: GameState): number {
+  const used = new Set(state.machines.map((m) => m.pos));
+  let i = 0;
+  while (used.has(i)) i++;
+  return i;
+}
+
+/** The cell next to a cell on a side, or null off the grid's edge. */
+export function cellAt(pos: number, side: Side): number | null {
+  switch (side) {
+    case 'up':
+      return pos >= COLS ? pos - COLS : null;
+    case 'down':
+      return pos + COLS;
+    case 'left':
+      return pos % COLS > 0 ? pos - 1 : null;
+    case 'right':
+      return pos % COLS < COLS - 1 ? pos + 1 : null;
+  }
+}
+
+export const SIDES: readonly Side[] = ['up', 'right', 'down', 'left'];
+const OPPOSITE: Record<Side, Side> = { up: 'down', down: 'up', left: 'right', right: 'left' };
+
+export function neighbour(state: GameState, m: MachineInstance, side: Side): MachineInstance | null {
+  const at = cellAt(m.pos, side);
+  return at === null ? null : (state.machines.find((x) => x.pos === at) ?? null);
+}
+
+function sortByPos(state: GameState): void {
+  state.machines.sort((a, b) => a.pos - b.pos);
+}
+
+export function placeMachine(state: GameState, item: ItemId, events: GameEvent[], at: number | null = null): MachineInstance | null {
   const def = getMachine(item);
   if (!def) {
     events.push({ type: 'error', message: `${getItem(item).name} is not a machine` });
     return null;
   }
   if (!take(state, item, 1)) return null;
+  const free = at !== null && at >= 0 && !state.machines.some((x) => x.pos === at);
   const m: MachineInstance = {
     uid: state.nextUid++,
     item,
+    pos: free ? at : firstFreeCell(state),
     input: null,
     fuel: null,
     burnLeft: 0,
     burnTotal: 0,
     infuse: null,
-    slots: Array.from({ length: def.slots }, () => ({ item: null, recipe: null, progress: 0, required: 0 })),
+    lanes: def.kind === 'processor' ? Array.from({ length: Math.max(1, def.slots) }, newLane) : [],
+    out: [],
+    sides: {},
+    feeds: {},
     speed: 0,
     energy: 0,
-    autoFeed: !!state.unlocks['autofeed'],
-    feedItem: null,
     status: 'idle',
     charge: 0,
     made: 0,
   };
-  const at = before === null ? -1 : state.machines.findIndex((x) => x.uid === before);
-  if (at >= 0) state.machines.splice(at, 0, m);
-  else state.machines.push(m);
+  state.machines.push(m);
+  sortByPos(state);
   events.push({ type: 'placed', uid: m.uid, item });
   refreshUnlocks(state, events);
   return m;
+}
+
+function newLane(): Lane {
+  return { queue: null, item: null, recipe: null, progress: 0, required: 0 };
+}
+
+/** Move a machine to a cell; a machine already there swaps places with it. */
+export function moveMachine(state: GameState, uid: number, at: number): void {
+  const m = state.machines.find((x) => x.uid === uid);
+  if (!m || at < 0 || m.pos === at) return;
+  const other = state.machines.find((x) => x.pos === at);
+  if (other) other.pos = m.pos;
+  m.pos = at;
+  sortByPos(state);
 }
 
 export function pickUpMachine(state: GameState, uid: number, events: GameEvent[]): void {
@@ -48,7 +109,9 @@ export function pickUpMachine(state: GameState, uid: number, events: GameEvent[]
   const m = state.machines[idx]!;
   if (m.input) add(state, m.input.item, m.input.n);
   if (m.fuel) add(state, m.fuel.item, m.fuel.n);
-  cancelSlots(state, m);
+  for (const lane of m.lanes) if (lane.queue) add(state, lane.queue.item, lane.queue.n);
+  for (const o of m.out) add(state, o.item, o.n);
+  cancelLanes(state, m);
   if (m.infuse) unloadMachine(state, uid, 'infuse', []);
   if (m.speed) add(state, 'speed_upgrade', m.speed);
   if (m.energy) add(state, 'energy_upgrade', m.energy);
@@ -57,6 +120,8 @@ export function pickUpMachine(state: GameState, uid: number, events: GameEvent[]
   events.push({ type: 'pickedUp', uid, item: m.item });
   refreshUnlocks(state, events);
 }
+
+// ── Recipes and ports ───────────────────────────────────────────────────────
 
 /**
  * The recipe a machine runs for an input. The Metallurgic Infuser picks by the
@@ -73,13 +138,15 @@ function slotRecipe(slot: { recipe: string | null }): MachineRecipe | undefined 
   return slot.recipe ? MACHINE_RECIPE_BY_ID.get(slot.recipe) : undefined;
 }
 
-/** Which slot an item would go into for this machine, or null if it can't be used. */
-export function slotFor(m: MachineInstance, item: ItemId): 'input' | 'fuel' | 'infuse' | null {
+/** Which port an item would go into for this machine, or null if it can't be used. */
+export function slotFor(m: MachineInstance, item: ItemId): Port | null {
   const def = getMachine(m.item)!;
   const it = ITEMS.get(item);
   if (!it) return null;
   // An Enchanting Table "holds" the bookshelves set around it.
   if (def.kind === 'enchanter') return item === 'bookshelf' ? 'input' : null;
+  if (def.kind === 'hopper') return 'store';
+  if (def.kind === 'crate') return MACHINES.has(item) ? null : 'store';
   if (def.kind === 'generator') {
     if (def.genKind === 'burn' && it.burnTicks) return 'fuel';
     if (def.genKind === 'bio' && item === 'bio_fuel') return 'fuel';
@@ -91,20 +158,35 @@ export function slotFor(m: MachineInstance, item: ItemId): 'input' | 'fuel' | 'i
   return null;
 }
 
-function queueCap(def: MachineDef): number {
+/** How much one port can hold. */
+export function portCap(def: MachineDef): number {
   if (def.kind === 'enchanter') return MAX_SHELVES;
-  return BALANCE.queuePerSlot * Math.max(1, def.slots);
+  if (def.kind === 'crate') return BALANCE.crateCapacity;
+  return BALANCE.queuePerSlot;
 }
 
-/** Load up to n items from inventory into a machine. Returns how many were loaded. */
-export function loadMachine(
-  state: GameState,
-  uid: number,
-  item: ItemId,
-  n: number,
-  events: GameEvent[],
-  slot?: 'input' | 'fuel' | 'infuse',
-): number {
+/** The lane an item loaded from outside should go into: the one it's already in, else an empty one. */
+function pickLane(m: MachineInstance, item: ItemId, from: Side | null = null): number {
+  const cap = BALANCE.queuePerSlot;
+  const ok = (_l: Lane, i: number) => {
+    const feed = m.feeds[`in${i}`];
+    return !feed || feed === item;
+  };
+  if (from) {
+    const i = m.lanes.findIndex((l, i) => m.sides[`in${i}`] === from && ok(l, i) && (!l.queue || (l.queue.item === item && l.queue.n < cap)));
+    if (i >= 0) return i;
+  }
+  let i = m.lanes.findIndex((l, i) => l.queue?.item === item && l.queue.n < cap && ok(l, i));
+  if (i >= 0) return i;
+  // An empty lane: one set up for this item first, then one not set up for anything.
+  i = m.lanes.findIndex((l, i) => !l.queue && m.feeds[`in${i}`] === item);
+  if (i >= 0) return i;
+  i = m.lanes.findIndex((l, i) => !l.queue && !m.feeds[`in${i}`] && (!from || !m.sides[`in${i}`]));
+  return i;
+}
+
+/** Load up to n items from storage into a machine. Returns how many were loaded. */
+export function loadMachine(state: GameState, uid: number, item: ItemId, n: number, events: GameEvent[], slot?: Port, lane?: number): number {
   const m = state.machines.find((x) => x.uid === uid);
   if (!m) return 0;
   const def = getMachine(m.item)!;
@@ -116,7 +198,8 @@ export function loadMachine(
   }
   let moved = 0;
   if (target === 'infuse') {
-    const inf = getItem(item).infuse!;
+    const inf = getItem(item).infuse;
+    if (!inf) return 0;
     if (m.infuse && m.infuse.amount > 0 && m.infuse.type !== inf.type) {
       events.push({ type: 'error', message: `Infuser holds ${m.infuse.type}; use it up first` });
       return 0;
@@ -126,30 +209,50 @@ export function loadMachine(
     if (moved <= 0) return 0;
     take(state, item, moved);
     m.infuse = { type: inf.type, amount: (m.infuse?.amount ?? 0) + moved * inf.amount };
+  } else if (target === 'input' && m.lanes.length > 0) {
+    let i = lane ?? pickLane(m, item);
+    if (i < 0) i = 0;
+    const l = m.lanes[i];
+    if (!l) return 0;
+    if (l.queue && l.queue.item !== item) {
+      // Swap: the old stack goes back to storage.
+      add(state, l.queue.item, l.queue.n);
+      events.push({ type: 'unloaded', uid, stack: { ...l.queue } });
+      l.queue = null;
+    }
+    const feed = m.feeds[`in${i}`];
+    if (feed && feed !== item) m.feeds[`in${i}`] = item;
+    const current = l.queue?.n ?? 0;
+    moved = Math.min(n, have, BALANCE.queuePerSlot - current);
+    if (moved <= 0) return 0;
+    take(state, item, moved);
+    l.queue = { item, n: current + moved };
   } else {
-    const key = target === 'input' ? 'input' : 'fuel';
+    const key = target === 'fuel' ? 'fuel' : 'input';
     const q = m[key];
     if (q && q.item !== item) {
-      // Swap: the old stack goes back to storage (the piece already burning stays lit).
       add(state, q.item, q.n);
       m[key] = null;
       events.push({ type: 'unloaded', uid, stack: { ...q } });
+      const port: PortId = key === 'fuel' ? 'fuel' : 'store';
+      if (m.feeds[port] && m.feeds[port] !== item) m.feeds[port] = item;
     }
     const current = m[key]?.n ?? 0;
-    moved = Math.min(n, have, queueCap(def) - current);
+    const cap = key === 'fuel' ? BALANCE.queuePerSlot : portCap(def);
+    moved = Math.min(n, have, cap - current);
     if (moved <= 0) return 0;
     take(state, item, moved);
     m[key] = { item, n: current + moved };
-    if (key === 'input') m.feedItem = item;
   }
-  events.push({ type: 'loaded', uid, stack: { item, n: moved }, slot: target });
+  events.push({ type: 'loaded', uid, stack: { item, n: moved }, slot: target === 'store' ? 'input' : target });
   return moved;
 }
 
-/** Stop every operation in progress and give its ingredients (and infuse) back. Returns items refunded. */
-function cancelSlots(state: GameState, m: MachineInstance): Stack[] {
+/** Stop operations in progress (one lane, or all) and give their ingredients (and infuse) back. */
+function cancelLanes(state: GameState, m: MachineInstance, only?: number): Stack[] {
   const back: Stack[] = [];
-  for (const slot of m.slots) {
+  for (const [i, slot] of m.lanes.entries()) {
+    if (only !== undefined && i !== only) continue;
     if (!slot.item) continue;
     const recipe = slotRecipe(slot);
     const n = recipe?.in.n ?? 1;
@@ -168,54 +271,94 @@ function cancelSlots(state: GameState, m: MachineInstance): Stack[] {
 }
 
 /**
- * Take a machine's input queue (and anything half-processed) or its fuel back
- * to storage. Outputs never wait in a machine: they go straight to storage.
- * Auto-feed is switched off so it doesn't immediately load them again.
+ * Take a port's contents back to storage (an input lane also gives back what
+ * it was working on). Taking something out also stops its auto-feed.
  */
-export function unloadMachine(state: GameState, uid: number, slot: 'input' | 'fuel' | 'infuse', events: GameEvent[]): void {
+export function unloadMachine(state: GameState, uid: number, slot: Port | 'out', events: GameEvent[], lane?: number): void {
   const m = state.machines.find((x) => x.uid === uid);
   if (!m) return;
   const back: Stack[] = [];
-  if (slot === 'input') {
+  const give = (s: Stack) => {
+    const same = back.find((b) => b.item === s.item);
+    if (same) same.n += s.n;
+    else back.push({ ...s });
+  };
+  if (slot === 'input' && m.lanes.length > 0) {
+    for (const [i, l] of m.lanes.entries()) {
+      if (lane !== undefined && i !== lane) continue;
+      if (l.queue) {
+        add(state, l.queue.item, l.queue.n);
+        give(l.queue);
+        l.queue = null;
+      }
+      for (const s of cancelLanes(state, m, i)) give(s);
+      delete m.feeds[`in${i}`];
+    }
+  } else if (slot === 'input' || slot === 'store') {
     if (m.input) {
       add(state, m.input.item, m.input.n);
-      back.push({ ...m.input });
+      give(m.input);
       m.input = null;
     }
-    for (const s of cancelSlots(state, m)) {
-      const same = back.find((b) => b.item === s.item);
-      if (same) same.n += s.n;
-      else back.push(s);
+    delete m.feeds.store;
+  } else if (slot === 'fuel') {
+    if (m.fuel) {
+      add(state, m.fuel.item, m.fuel.n);
+      give(m.fuel);
+      m.fuel = null;
     }
-    m.feedItem = null;
-  } else if (slot === 'fuel' && m.fuel) {
-    add(state, m.fuel.item, m.fuel.n);
-    back.push({ ...m.fuel });
-    m.fuel = null;
-  } else if (slot === 'infuse' && m.infuse) {
-    // Infuse is stored as an amount, so it comes back as its basic item
-    // (Coal for carbon, Redstone for redstone...). A partial item is lost.
-    const src = infuseSources(m.infuse.type)[0];
-    const n = src ? Math.floor(m.infuse.amount / src.amount) : 0;
-    if (src && n > 0) {
-      add(state, src.item, n);
-      back.push({ item: src.item, n });
+    delete m.feeds.fuel;
+  } else if (slot === 'infuse') {
+    if (m.infuse) {
+      // Infuse is stored as an amount, so it comes back as its basic item
+      // (Coal for carbon, Redstone for redstone...). A partial item is lost.
+      const src = infuseSources(m.infuse.type)[0];
+      const n = src ? Math.floor(m.infuse.amount / src.amount) : 0;
+      if (src && n > 0) {
+        add(state, src.item, n);
+        give({ item: src.item, n });
+      }
+      m.infuse = null;
     }
-    m.infuse = null;
+    delete m.feeds.infuse;
+  } else if (slot === 'out') {
+    for (const o of m.out) {
+      add(state, o.item, o.n);
+      give(o);
+    }
+    m.out = [];
   }
-  if (!back.length) return;
-  m.autoFeed = false;
   for (const stack of back) events.push({ type: 'unloaded', uid, stack });
 }
 
-export function setAutoFeed(state: GameState, uid: number, on: boolean, events: GameEvent[]): void {
+/** Point a port at a side (or at nothing). */
+export function setSide(state: GameState, uid: number, port: PortId, side: Side | null): void {
   const m = state.machines.find((x) => x.uid === uid);
   if (!m) return;
-  if (on && !state.unlocks['autofeed']) {
-    events.push({ type: 'error', message: 'Place a Logistical Sorter to unlock auto-feed' });
+  if (side) m.sides[port] = side;
+  else delete m.sides[port];
+}
+
+/** Auto-feed a port with an item from storage (or stop). Starts right away. */
+export function setFeed(state: GameState, uid: number, port: PortId, item: ItemId | null, events: GameEvent[]): void {
+  const m = state.machines.find((x) => x.uid === uid);
+  if (!m) return;
+  if (!item) {
+    delete m.feeds[port];
     return;
   }
-  m.autoFeed = on;
+  const kind = portKind(port);
+  if (slotFor(m, item) !== (kind === 'store' && getMachine(m.item)!.kind === 'enchanter' ? 'input' : kind)) return;
+  m.feeds[port] = item;
+  feedPort(state, m, getMachine(m.item)!, port, item, events, true);
+}
+
+function portKind(port: PortId): Port {
+  return /^in\d+$/.test(port) ? 'input' : (port as Port);
+}
+
+function laneIndex(port: PortId): number {
+  return Number(port.slice(2));
 }
 
 export function installUpgrade(state: GameState, uid: number, kind: 'speed' | 'energy', events: GameEvent[]): void {
@@ -231,12 +374,10 @@ export function installUpgrade(state: GameState, uid: number, kind: 'speed' | 'e
   m[kind]++;
 }
 
-/** Joules per tick one active slot of this machine draws. */
+/** Joules per tick one active lane of this machine draws. */
 export function slotUsage(def: MachineDef, m: MachineInstance): number {
   if (def.usage === 0) return 0;
-  return Math.floor(
-    (def.usage * BALANCE.speedEnergyTable[m.speed]! * BALANCE.energyUpgradeTable[m.energy]!) / 1_000_000,
-  );
+  return Math.floor((def.usage * BALANCE.speedEnergyTable[m.speed]! * BALANCE.energyUpgradeTable[m.energy]!) / 1_000_000);
 }
 
 /** Milli-ticks for one operation. */
@@ -244,33 +385,167 @@ export function opTime(def: MachineDef, m: MachineInstance): number {
   return def.ticksPerOp * BALANCE.speedTimeTable[m.speed]!;
 }
 
-const FUEL_PREFERENCE: readonly ItemId[] = ['coal', 'charcoal', 'planks', 'log', 'stick', 'sapling'];
+// ── Auto-feed ───────────────────────────────────────────────────────────────
+
+/**
+ * Top a port up from storage once it's half empty (or right away when asked),
+ * so it isn't reloaded one item at a time.
+ */
+function feedPort(state: GameState, m: MachineInstance, def: MachineDef, port: PortId, item: ItemId, events: GameEvent[], now = false): void {
+  if ((state.inv[item] ?? 0) <= 0) return;
+  if (port === 'infuse') {
+    const inf = getItem(item).infuse;
+    if (!inf) return;
+    const amount = m.infuse?.type === inf.type ? m.infuse.amount : m.infuse ? -1 : 0;
+    if (amount < 0) return; // holds another infuse type: let it run out first
+    // Keep a small buffer, not a full tank, so one machine doesn't drain storage.
+    const want = Math.min(BALANCE.infuseCapacity, BALANCE.feedInfuse);
+    if (!now && amount > want / 2) return;
+    const n = Math.floor((want - amount) / inf.amount);
+    if (n > 0) loadMachine(state, m.uid, item, n, events, 'infuse');
+    return;
+  }
+  if (port === 'fuel') {
+    if (m.fuel && m.fuel.item !== item) return;
+    const n = m.fuel?.n ?? 0;
+    if (!now && n > BALANCE.feedFuel / 2) return;
+    if (n < BALANCE.feedFuel) loadMachine(state, m.uid, item, BALANCE.feedFuel - n, events, 'fuel');
+    return;
+  }
+  if (port === 'store') {
+    if (m.input && m.input.item !== item) return;
+    const n = m.input?.n ?? 0;
+    const cap = portCap(def);
+    if (!now && n > cap / 2) return;
+    loadMachine(state, m.uid, item, cap - n, events, getMachine(m.item)!.kind === 'enchanter' ? 'input' : 'store');
+    return;
+  }
+  const i = laneIndex(port);
+  const l = m.lanes[i];
+  if (!l) return;
+  if (l.queue && l.queue.item !== item) return; // something came in from a side: let it finish
+  const n = l.queue?.n ?? 0;
+  if (!now && n > BALANCE.feedInput / 2) return;
+  if (n < BALANCE.feedInput) loadMachine(state, m.uid, item, BALANCE.feedInput - n, events, 'input', i);
+}
 
 function autoFeed(state: GameState, m: MachineInstance, def: MachineDef, events: GameEvent[]): void {
-  if (!m.autoFeed || !state.unlocks['autofeed']) return;
-  const threshold = BALANCE.autoFeedThreshold * Math.max(1, def.slots);
-  if (def.kind === 'processor' && m.feedItem && (m.input?.n ?? 0) < threshold) {
-    const want = queueCap(def) - (m.input?.n ?? 0);
-    if ((state.inv[m.feedItem] ?? 0) > 0) loadMachine(state, m.uid, m.feedItem, want, events, 'input');
+  for (const [port, item] of Object.entries(m.feeds) as Array<[PortId, ItemId]>) feedPort(state, m, def, port, item, events);
+}
+
+// ── Moving items between neighbours ─────────────────────────────────────────
+
+const outCount = (m: MachineInstance) => m.out.reduce((a, o) => a + o.n, 0);
+
+/**
+ * Put up to n items into a machine from a neighbour (not from storage). With
+ * `port`, only into that port. Returns how many it took.
+ */
+function accept(m: MachineInstance, item: ItemId, n: number, from: Side | null, port?: PortId): number {
+  const def = getMachine(m.item)!;
+  const kind = slotFor(m, item);
+  if (!kind || n <= 0) return 0;
+  if (port && portKind(port) !== kind) return 0;
+  if (kind === 'store') {
+    if (m.input && m.input.item !== item) return 0;
+    const cap = def.kind === 'hopper' ? BALANCE.hopperCapacity : portCap(def);
+    const k = Math.min(n, cap - (m.input?.n ?? 0));
+    if (k > 0) m.input = { item, n: (m.input?.n ?? 0) + k };
+    return Math.max(0, k);
   }
-  const burns = def.burnsFuel || def.genKind === 'burn';
-  if (burns && (m.fuel?.n ?? 0) < 4) {
-    const fuelItem = m.fuel?.item ?? FUEL_PREFERENCE.find((f) => (state.inv[f] ?? 0) > 0 && f !== m.feedItem);
-    if (fuelItem) loadMachine(state, m.uid, fuelItem, 16, events, 'fuel');
+  if (kind === 'fuel') {
+    if ((m.fuel && m.fuel.item !== item) || (m.feeds.fuel && m.feeds.fuel !== item)) return 0;
+    const k = Math.min(n, BALANCE.queuePerSlot - (m.fuel?.n ?? 0));
+    if (k > 0) m.fuel = { item, n: (m.fuel?.n ?? 0) + k };
+    return Math.max(0, k);
   }
-  if (def.genKind === 'bio' && (m.fuel?.n ?? 0) < 4 && (state.inv['bio_fuel'] ?? 0) > 0) {
-    loadMachine(state, m.uid, 'bio_fuel', 32, events, 'fuel');
+  if (kind === 'infuse') {
+    const inf = getItem(item).infuse!;
+    if (m.infuse && m.infuse.amount > 0 && m.infuse.type !== inf.type) return 0;
+    const k = Math.min(n, Math.floor((BALANCE.infuseCapacity - (m.infuse?.amount ?? 0)) / inf.amount));
+    if (k > 0) m.infuse = { type: inf.type, amount: (m.infuse?.amount ?? 0) + k * inf.amount };
+    return Math.max(0, k);
   }
-  if (def.process === 'infusing' && m.feedItem && (m.infuse?.amount ?? 0) < 100) {
-    // Keep the infuser topped up with whatever its current recipe needs.
-    const recipe = findRecipe(def, m.feedItem, m.infuse?.type);
-    const need = recipe?.infuse?.type;
-    if (need) {
-      const src = Object.keys(state.inv).find((id) => ITEMS.get(id)?.infuse?.type === need);
-      if (src) loadMachine(state, m.uid, src, 16, events, 'infuse');
+  if (m.lanes.length === 0) return 0;
+  const i = port ? laneIndex(port) : pickLane(m, item, from);
+  const l = m.lanes[i];
+  if (!l) return 0;
+  if (l.queue && l.queue.item !== item) return 0;
+  const feed = m.feeds[`in${i}`];
+  if (feed && feed !== item) return 0;
+  const k = Math.min(n, BALANCE.queuePerSlot - (l.queue?.n ?? 0));
+  if (k > 0) l.queue = { item, n: (l.queue?.n ?? 0) + k };
+  return Math.max(0, k);
+}
+
+/** What a neighbour offers to take: its finished output, or a hopper's or crate's contents. */
+function offers(src: MachineInstance): Stack[] {
+  const def = getMachine(src.item)!;
+  const list = [...src.out];
+  if ((def.kind === 'crate' || def.kind === 'hopper') && src.input) list.push(src.input);
+  return list;
+}
+
+function takeFrom(src: MachineInstance, stack: Stack, n: number): void {
+  stack.n -= n;
+  if (stack.n > 0) return;
+  if (src.input === stack) src.input = null;
+  else src.out = src.out.filter((o) => o !== stack);
+}
+
+/** Does any neighbour take from this machine? Then its output waits for them instead of going to storage. */
+function isPulledFrom(state: GameState, m: MachineInstance): boolean {
+  for (const side of SIDES) {
+    const n = neighbour(state, m, side);
+    if (!n) continue;
+    const facing = OPPOSITE[side];
+    if (Object.entries(n.sides).some(([p, s]) => p !== 'out' && s === facing)) return true;
+  }
+  return false;
+}
+
+function stepTransfers(state: GameState): void {
+  const hopperTurn = state.tick % BALANCE.hopperTicks === 0;
+  for (const m of state.machines) {
+    const def = getMachine(m.item)!;
+    // Pushing: a machine's output (or a hopper's contents) into the neighbour its output faces.
+    const outSide = m.sides.out;
+    if (outSide) {
+      const to = neighbour(state, m, outSide);
+      if (to) {
+        if (def.kind === 'hopper') {
+          if (hopperTurn && m.input) {
+            const k = accept(to, m.input.item, 1, OPPOSITE[outSide]);
+            if (k) takeFrom(m, m.input, k);
+          }
+        } else {
+          let budget = BALANCE.transferPerTick;
+          for (const o of [...m.out]) {
+            const k = accept(to, o.item, Math.min(o.n, budget), OPPOSITE[outSide]);
+            if (k) takeFrom(m, o, k);
+            budget -= k;
+            if (budget <= 0) break;
+          }
+        }
+      }
+    }
+    // Pulling: each input that faces a side takes what fits from the neighbour there.
+    for (const [port, side] of Object.entries(m.sides) as Array<[PortId, Side]>) {
+      if (port === 'out') continue;
+      const src = neighbour(state, m, side);
+      if (!src) continue;
+      let budget = def.kind === 'hopper' ? (hopperTurn ? 1 : 0) : BALANCE.transferPerTick;
+      for (const o of offers(src)) {
+        if (budget <= 0) break;
+        const k = accept(m, o.item, Math.min(o.n, budget), side, port);
+        if (k) takeFrom(src, o, k);
+        budget -= k;
+      }
     }
   }
 }
+
+// ── Running machines ────────────────────────────────────────────────────────
 
 function burnFuel(m: MachineInstance, ticksPerItem: (item: ItemId) => number): boolean {
   if (m.burnLeft > 0) return true;
@@ -320,7 +595,8 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
           m.burnLeft--;
           out = def.generates ?? 0;
         }
-        m.status = lit ? 'running' : 'no-fuel';
+        // With fuel but a full grid it waits rather than burning fuel for nothing.
+        m.status = lit ? 'running' : m.fuel ? 'standby' : 'no-fuel';
         break;
       }
       case 'solar':
@@ -352,6 +628,10 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
   }
   for (const m of state.machines) {
     const def = MACHINES.get(m.item)!;
+    if (def.kind === 'hopper' || def.kind === 'crate') {
+      autoFeed(state, m, def, events);
+      continue;
+    }
     if (def.kind === 'defense') {
       if (offline) {
         m.status = 'offline';
@@ -375,11 +655,16 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
       continue;
     }
     autoFeed(state, m, def, events);
-    startSlots(m, def);
-    const working = m.slots.filter((s) => s.item !== null).length;
+    startLanes(m, def);
+    const working = m.lanes.filter((s) => s.item !== null).length;
     if (working === 0) {
-      m.status = m.input ? (def.process === 'infusing' ? 'no-infuse' : 'idle') : 'no-input';
+      const queued = m.lanes.some((l) => l.queue);
+      m.status = queued ? (def.process === 'infusing' ? 'no-infuse' : 'idle') : 'no-input';
       if (def.burnsFuel && m.burnLeft > 0) m.burnLeft--;
+      continue;
+    }
+    if (m.lanes.every((l) => !l.item || l.progress >= l.required) && outCount(m) >= BALANCE.outputBuffer) {
+      m.status = 'blocked';
       continue;
     }
     if (def.burnsFuel) {
@@ -435,6 +720,9 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
   sh.up = hasProjector && !offline && sh.fortron > 0;
   if (sh.up) sh.fortron -= Math.min(sh.fortron, COMBAT.projectorUpkeep);
   sh.fortron = Math.min(sh.fortron, sh.capacity);
+
+  // 6. Items move between neighbours.
+  stepTransfers(state);
 }
 
 /** Powered, working radar? */
@@ -442,33 +730,43 @@ export function hasRadar(state: GameState): boolean {
   return state.effects.offline === 0 && state.machines.some((m) => m.item === 'radar_station' && m.status === 'running');
 }
 
-function startSlots(m: MachineInstance, def: MachineDef): void {
-  for (const slot of m.slots) {
-    if (slot.item !== null || !m.input) continue;
-    const recipe = findRecipe(def, m.input.item, m.infuse?.type);
-    if (!recipe || m.input.n < recipe.in.n) continue;
+function startLanes(m: MachineInstance, def: MachineDef): void {
+  for (const lane of m.lanes) {
+    const q = lane.queue;
+    if (lane.item !== null || !q) continue;
+    const recipe = findRecipe(def, q.item, m.infuse?.type);
+    if (!recipe || q.n < recipe.in.n) continue;
     if (recipe.infuse) {
       if (!m.infuse || m.infuse.type !== recipe.infuse.type || m.infuse.amount < recipe.infuse.amount) continue;
       m.infuse.amount -= recipe.infuse.amount;
       if (m.infuse.amount === 0) m.infuse = null;
     }
-    m.input.n -= recipe.in.n;
-    slot.item = m.input.item;
-    if (m.input.n === 0) m.input = null;
-    slot.recipe = recipe.id;
-    slot.progress = 0;
-    slot.required = opTime(def, m);
+    q.n -= recipe.in.n;
+    lane.item = q.item;
+    if (q.n === 0) lane.queue = null;
+    lane.recipe = recipe.id;
+    lane.progress = 0;
+    lane.required = opTime(def, m);
   }
 }
 
 function advance(state: GameState, m: MachineInstance, amount: number, events: GameEvent[]): void {
-  for (const slot of m.slots) {
+  // Output waits in the machine when it's going to a neighbour; otherwise it goes to storage.
+  const hold = !!m.sides.out || isPulledFrom(state, m);
+  for (const slot of m.lanes) {
     if (slot.item === null) continue;
-    slot.progress += amount;
+    slot.progress = Math.min(slot.required, slot.progress + amount);
     if (slot.progress < slot.required) continue;
     const recipe = slotRecipe(slot);
     if (recipe) {
-      add(state, recipe.out.item, recipe.out.n, events);
+      if (hold) {
+        if (outCount(m) + recipe.out.n > BALANCE.outputBuffer) continue; // full: wait
+        const same = m.out.find((o) => o.item === recipe.out.item);
+        if (same) same.n += recipe.out.n;
+        else m.out.push({ ...recipe.out });
+      } else {
+        add(state, recipe.out.item, recipe.out.n, events);
+      }
       m.made += recipe.out.n;
       if (recipe.process === 'smelting') state.stats.smelted += recipe.out.n;
       events.push({ type: 'machineOutput', uid: m.uid, produced: { ...recipe.out }, consumed: { ...recipe.in } });
@@ -489,7 +787,6 @@ export function refreshUnlocks(state: GameState, events: GameEvent[]): void {
   };
   set('table', (state.inv['crafting_table'] ?? 0) > 0);
   set('nether', (state.inv['nether_portal'] ?? 0) > 0);
-  set('autofeed', state.machines.some((m) => m.item === 'logistical_sorter'));
 }
 
 /** Items that supply an infuse type, smallest portion first (Coal before Enriched Carbon). */
@@ -497,14 +794,4 @@ export function infuseSources(type: string): Array<{ item: ItemId; amount: numbe
   const list: Array<{ item: ItemId; amount: number }> = [];
   for (const it of ITEMS.values()) if (it.infuse?.type === type) list.push({ item: it.id, amount: it.infuse.amount });
   return list.sort((a, b) => a.amount - b.amount);
-}
-
-/** Reorder the base: move a machine in front of another (or to the end). Layout only. */
-export function moveMachine(state: GameState, uid: number, before: number | null): void {
-  const from = state.machines.findIndex((m) => m.uid === uid);
-  if (from < 0 || uid === before) return;
-  const [m] = state.machines.splice(from, 1);
-  const to = before === null ? -1 : state.machines.findIndex((x) => x.uid === before);
-  if (to >= 0) state.machines.splice(to, 0, m!);
-  else state.machines.push(m!);
 }

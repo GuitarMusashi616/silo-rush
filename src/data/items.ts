@@ -76,7 +76,8 @@ item('enchanting_table', 'Enchanting Table', 'machine', '#2a1a3a', 'vanilla', {
   accent: '#c43a3a',
   description: 'Spend experience levels to enchant your equipped tools and armor. Bookshelves raise the levels on offer (up to 30).',
 });
-item('compass', 'Compass', 'component', '#c8c8c8', 'vanilla', { accent: '#d83a3a', description: 'Keep one in storage to find the Desert.' });
+item('compass', 'Compass', 'component', '#c8c8c8', 'vanilla', { accent: '#d83a3a', description: 'Kept in storage, you find new biomes twice as often.' });
+item('map', 'Map', 'component', '#e8dcb0', 'vanilla', { accent: '#6a8a4a', description: 'Kept in storage, you find new biomes four times as often.' });
 item('fish', 'Raw Fish', 'food', '#7aa0b8', 'vanilla', { food: { hunger: 2, saturation: 4 } });
 item('cooked_fish', 'Cooked Fish', 'food', '#c9a27a', 'vanilla', { food: { hunger: 5, saturation: 60 } });
 item('coal', 'Coal', 'raw', '#262626', 'vanilla', { burnTicks: 1600, infuse: { type: 'carbon', amount: 10 } });
@@ -324,10 +325,8 @@ for (const [proc, label, accent] of [
   item(`advanced_${proc}_factory`, `Advanced ${label} Factory`, 'machine', '#6a3a3a', 'mekanism', { accent });
   item(`elite_${proc}_factory`, `Elite ${label} Factory`, 'machine', '#2a5a6a', 'mekanism', { accent });
 }
-item('logistical_sorter', 'Logistical Sorter', 'machine', '#4a4a5a', 'mekanism', {
-  accent: '#3ad8d8',
-  description: 'Unlocks auto-feed: machines pull their inputs from storage.',
-});
+item('hopper', 'Hopper', 'machine', '#4a4a4e', 'vanilla', { description: 'Holds a stack and pushes it, one item at a time, into the machine on the side you pick.' });
+item('crate', 'Crate', 'machine', '#8a6a40', 'vanilla', { description: 'Holds up to 32 stacks of one item. Machines next to it can take from it.' });
 item('heat_generator', 'Heat Generator', 'generator', '#6a5040', 'mekanism', { accent: '#f05a10' });
 item('solar_generator', 'Solar Generator', 'generator', '#2a3a6a', 'mekanism', { accent: '#f5d63a' });
 item('advanced_solar_generator', 'Advanced Solar Generator', 'generator', '#1a2a5a', 'mekanism', {

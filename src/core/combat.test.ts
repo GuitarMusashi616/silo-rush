@@ -185,6 +185,7 @@ describe('warhead effects', () => {
     run(m, 801);
     const def = m.players[1]!;
     expect(def.effects.sick).toBeGreaterThan(0);
+    def.gather.woodcutting.target = 'oak';
     matchApply(m, 1, { t: 'click', ctx: 'woodcutting' });
     expect(def.gather.woodcutting.progress).toBe(1); // hand power 1 stays at least 1
   });

@@ -6,6 +6,8 @@ import type { ContextId } from '../core/types';
 import { GoalsPanel, RecipeBook, Workbench, type LastCraft } from './CraftPanel';
 import { fmtTime } from './format';
 import { initFx } from './fx';
+import { AudioControls } from './AudioControls';
+import { initAudio } from './audio';
 import { GatherPanel } from './GatherPanel';
 import { Inventory } from './Inventory';
 import { MachinesPanel } from './MachinesPanel';
@@ -38,6 +40,7 @@ export function App({ store }: { store: GameStore }) {
   const [setup, setSetup] = useState(store.match.tick === 0);
 
   useEffect(() => initFx(store), [store]);
+  useEffect(() => initAudio(store), [store]);
 
   // The clock stops while choosing a match.
   useEffect(() => {
@@ -129,6 +132,7 @@ export function App({ store }: { store: GameStore }) {
           ⏱ {fmtTime(state.tick)}
         </span>
         <span class="spacer" />
+        <AudioControls />
         <button
           class="btn small"
           onClick={() => setSetup(true)}

@@ -9,6 +9,7 @@ import { addXp, enchantLevel, exhaust, hurt, maxUses, stash, unstash, wearOut } 
 import { SURVIVAL } from '../data/survival';
 import { ENCHANTS, bookId } from '../data/enchants';
 import { isDay } from './machines';
+import { TRADE_BY_ID } from '../data/trades';
 import type { ContextId, GatherTarget, GatherZone, ItemId, Stack, ToolKind } from './types';
 
 const PAXEL_COVERS: readonly ToolKind[] = ['pickaxe', 'axe', 'shovel'];
@@ -71,8 +72,14 @@ export function openFind(state: GameState, ctx: ContextId): { zone: GatherZone; 
   return zone ? { zone, left: f.left.length } : null;
 }
 
+/** Has this biome been found (or isn't it one)? */
+export function biomeKnown(state: GameState, ctx: ContextId, zone: GatherZone): boolean {
+  return !zone.biome || !!state.biomes?.[`${ctx}:${zone.id}`];
+}
+
 export function canEnterZone(state: GameState, ctx: ContextId, zone: GatherZone): boolean {
   if (zone.temporary) return state.finds?.[ctx]?.zone === zone.id;
+  if (!biomeKnown(state, ctx, zone)) return false;
   if (zone.needs && (state.inv[zone.needs] ?? 0) <= 0) return false;
   return toolTier(state, getContext(ctx).tool) >= zone.minTier;
 }
@@ -80,6 +87,7 @@ export function canEnterZone(state: GameState, ctx: ContextId, zone: GatherZone)
 /** Why a zone is closed, for the UI and the blocked message. */
 export function zoneLock(state: GameState, ctx: ContextId, zone: GatherZone): string | null {
   if (zone.temporary) return state.finds?.[ctx]?.zone === zone.id ? null : `${zone.name}: not found yet`;
+  if (!biomeKnown(state, ctx, zone)) return 'Not found yet';
   if (zone.needs && (state.inv[zone.needs] ?? 0) <= 0) return zone.needsHint ?? `Needs a ${getItem(zone.needs).name}`;
   const tool = getContext(ctx).tool;
   if (toolTier(state, tool) < zone.minTier) return `${zone.name} needs a better ${tool === 'rod' ? 'fishing rod' : tool}`;
@@ -190,12 +198,14 @@ export function click(state: GameState, ctx: ContextId, events: GameEvent[]): vo
   // Finished: consume, roll drops, wear the tool, pick the next target.
   if (target.consumes) take(state, target.consumes.item, target.consumes.n);
   const tool = activeTool(state, kind);
-  const looting = fighting ? enchantLevel(tool, 'looting') : 0;
+  // Looting works on every mob and animal; Fortune on every ore.
+  const looting = fighting || target.hostile ? enchantLevel(activeTool(state, 'sword'), 'looting') : 0;
   const fortune = target.fortune && !fighting ? enchantLevel(tool, 'fortune') : 0;
   const fire = fighting && enchantLevel(tool, 'fire_aspect') > 0;
   const drops: Stack[] = [];
   for (const d of target.drops) {
-    if (!chance(state, d.chance)) continue;
+    // Looting also makes rare drops 1% likelier per level (vanilla).
+    if (!chance(state, d.chance < 1000 ? d.chance + looting * 10 : d.chance)) continue;
     // Looting raises the most a mob can drop of each item (vanilla).
     let n = randInt(state, d.min, d.max + looting);
     // Fortune: vanilla multiplies ore drops by 1 to level + 1.
@@ -214,7 +224,38 @@ export function click(state: GameState, ctx: ContextId, events: GameEvent[]): vo
   if (target.xp) addXp(state, target.xp, events);
   damageTool(state, kind, events);
   advanceFind(state, ctx, zone, events);
+  if (!zone.temporary) exploreBiomes(state, ctx, events);
   rollTarget(state, ctx);
+}
+
+/** Odds of finding a new biome: better with a Compass in storage, better still with a Map. */
+export function biomeChance(state: GameState): number {
+  const has = (id: string) => (state.inv[id] ?? 0) > 0;
+  return BALANCE.biomeChance * (has('map') ? 4 : has('compass') ? 2 : 1);
+}
+
+/** Every finished target might turn up a biome of the same tab that you haven't found yet. */
+function exploreBiomes(state: GameState, ctx: ContextId, events: GameEvent[]): void {
+  const hidden = getContext(ctx).zones.filter((z) => z.biome && !state.biomes?.[`${ctx}:${z.id}`]);
+  if (hidden.length === 0 || !chance(state, biomeChance(state))) return;
+  const z = hidden[randInt(state, 0, hidden.length - 1)]!;
+  (state.biomes ??= {})[`${ctx}:${z.id}`] = true;
+  events.push({ type: 'biomeFound', ctx, zone: z.id });
+}
+
+/** Trade with a villager (you must be in a Village), as many times as you can up to `times`. */
+export function trade(state: GameState, id: string, times: number, events: GameEvent[]): void {
+  const t = TRADE_BY_ID.get(id);
+  if (!t || state.gather.woodcutting.zone !== 'village' || !canEnterZone(state, 'woodcutting', zoneOf(state, 'woodcutting'))) return;
+  let done = 0;
+  while (done < times && t.give.every((g) => (state.inv[g.item] ?? 0) >= g.n)) {
+    for (const g of t.give) take(state, g.item, g.n);
+    const item = t.get.item === 'enchanted_book' ? randomBook(state) : t.get.item;
+    add(state, item, t.get.n, events);
+    done++;
+  }
+  if (done > 0) events.push({ type: 'traded', id, times: done });
+  else events.push({ type: 'error', message: "You don't have enough to trade" });
 }
 
 /** After a target is done: move a discovery along, or maybe stumble on one. */

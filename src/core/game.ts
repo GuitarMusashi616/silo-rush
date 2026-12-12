@@ -3,13 +3,13 @@
 // verified from an action log.
 import { craft } from './crafting';
 import type { GameEvent } from './events';
-import { click, equip, setZone, stepFight, unequip } from './gather';
+import { click, equip, setZone, stepFight, trade, unequip } from './gather';
 import { ITEMS } from '../data/items';
-import { anvilBook, anvilRepair, eat, enchant, grind, moveShelf, setFood, stepSurvival, takeOffArmor, wearArmor, type EnchantTarget } from './survival';
+import { anvilBook, anvilMerge, anvilRepair, eat, enchant, grind, moveShelf, setFood, stepSurvival, takeOffArmor, wearArmor, type EnchantTarget } from './survival';
 import { trash, undoTrash } from './inventory';
 import { armSilo, assembleLauncher, disarmSilo, dismantleLauncher } from './launchers';
-import { installUpgrade, loadMachine, moveMachine, pickUpMachine, placeMachine, refreshUnlocks, setAutoFeed, stepMachines, unloadMachine } from './machines';
-import type { GameState } from './state';
+import { installUpgrade, loadMachine, moveMachine, pickUpMachine, placeMachine, refreshUnlocks, setFeed, setSide, stepMachines, unloadMachine, type Port } from './machines';
+import type { GameState, PortId, Side } from './state';
 import type { ArmorSlot, ContextId, ItemId, ToolKind } from './types';
 
 export type Action =
@@ -25,14 +25,18 @@ export type Action =
   | { t: 'shelf'; uid: number; delta: 1 | -1 }
   | { t: 'repair'; target: EnchantTarget }
   | { t: 'applyBook'; target: EnchantTarget; book: ItemId }
+  | { t: 'mergeBooks'; book: ItemId }
   | { t: 'grind'; target: EnchantTarget }
   | { t: 'craft'; recipe: string; times: number }
-  | { t: 'place'; item: ItemId; before?: number | null }
-  | { t: 'move'; uid: number; before: number | null }
+  /** Place a machine, at a cell of the base grid if one is given. */
+  | { t: 'place'; item: ItemId; at?: number | null }
+  | { t: 'move'; uid: number; at: number }
   | { t: 'pickup'; uid: number }
-  | { t: 'load'; uid: number; item: ItemId; n: number; slot?: 'input' | 'fuel' | 'infuse' }
-  | { t: 'unload'; uid: number; slot: 'input' | 'fuel' | 'infuse' }
-  | { t: 'autofeed'; uid: number; on: boolean }
+  | { t: 'load'; uid: number; item: ItemId; n: number; slot?: Port; lane?: number }
+  | { t: 'unload'; uid: number; slot: Port | 'out'; lane?: number }
+  | { t: 'side'; uid: number; port: PortId; side: Side | null }
+  | { t: 'feed'; uid: number; port: PortId; item: ItemId | null }
+  | { t: 'trade'; id: string; times: number }
   | { t: 'upgrade'; uid: number; kind: 'speed' | 'energy' }
   | { t: 'trash'; item: ItemId; n: number }
   | { t: 'untrash' }
@@ -79,6 +83,9 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
     case 'applyBook':
       anvilBook(state, a.target, a.book, events);
       break;
+    case 'mergeBooks':
+      anvilMerge(state, a.book, events);
+      break;
     case 'grind':
       grind(state, a.target, events);
       break;
@@ -86,22 +93,28 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
       craft(state, a.recipe, a.times, events);
       break;
     case 'place':
-      placeMachine(state, a.item, events, a.before ?? null);
+      placeMachine(state, a.item, events, a.at ?? null);
       break;
     case 'move':
-      moveMachine(state, a.uid, a.before);
+      moveMachine(state, a.uid, a.at);
       break;
     case 'pickup':
       pickUpMachine(state, a.uid, events);
       break;
     case 'load':
-      loadMachine(state, a.uid, a.item, a.n, events, a.slot);
+      loadMachine(state, a.uid, a.item, a.n, events, a.slot, a.lane);
       break;
     case 'unload':
-      unloadMachine(state, a.uid, a.slot, events);
+      unloadMachine(state, a.uid, a.slot, events, a.lane);
       break;
-    case 'autofeed':
-      setAutoFeed(state, a.uid, a.on, events);
+    case 'side':
+      setSide(state, a.uid, a.port, a.side);
+      break;
+    case 'feed':
+      setFeed(state, a.uid, a.port, a.item, events);
+      break;
+    case 'trade':
+      trade(state, a.id, a.times, events);
       break;
     case 'upgrade':
       installUpgrade(state, a.uid, a.kind, events);

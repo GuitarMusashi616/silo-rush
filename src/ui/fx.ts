@@ -19,7 +19,6 @@ let craftBusyUntil = 0;
 const UNLOCK_TEXT: Record<string, string> = {
   table: '3×3 crafting unlocked',
   nether: 'The Nether is open!',
-  autofeed: 'Auto-feed unlocked: machines can pull from storage',
 };
 
 export function initFx(store: GameStore): () => void {
@@ -229,6 +228,9 @@ function handle(events: GameEvent[]): void {
         break;
       case 'discovered':
         toast(`✦ You found a ${zoneName(e.ctx, e.zone)}!`, 'split');
+        break;
+      case 'biomeFound':
+        toast(`🧭 New biome: ${zoneName(e.ctx, e.zone)}! It stays on the map.`, 'split');
         break;
       case 'findCleared':
         toast(`${zoneName(e.ctx, e.zone)} cleared out.`, 'good');

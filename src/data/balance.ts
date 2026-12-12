@@ -12,8 +12,23 @@ export const BALANCE = {
   bioFuelTicks: 200,
   /** Max items queued per machine slot. */
   queuePerSlot: 64,
-  /** Auto-feed tops a machine up when its queue drops below this per slot. */
-  autoFeedThreshold: 8,
+  /** The base is a grid this many cells wide; machines touch the cells around them. */
+  baseCols: 3,
+  /** A Crate holds 32 stacks of one item; a Hopper one stack. */
+  crateCapacity: 2048,
+  hopperCapacity: 64,
+  /** A Hopper moves one item every this many ticks (vanilla: every 8). */
+  hopperTicks: 4,
+  /** Items a machine can move to or from a neighbour per tick, per port. */
+  transferPerTick: 8,
+  /** Finished items a machine holds when they can't move on; then it waits. */
+  outputBuffer: 64,
+  /** Chance per mille, per finished target, of finding a new biome (×2 with a Compass, ×4 with a Map). */
+  biomeChance: 12,
+  /** Auto-feed keeps this much in a slot (inputs, fuel, infuse units), refilling at half. */
+  feedInput: 16,
+  feedFuel: 8,
+  feedInfuse: 200,
   /** Metallurgic Infuser buffer size. */
   infuseCapacity: 1000,
   /** Mekanism's UpgradeModifier is 10: 8 speed upgrades make a machine 10x faster. */

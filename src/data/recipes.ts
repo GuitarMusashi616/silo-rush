@@ -106,6 +106,9 @@ shaped('bookshelf', 1, ['PPP', 'BBB', 'PPP'], { P: 'planks', B: 'book' }, 'vanil
 shaped('enchanting_table', 1, [' B ', 'DOD', 'OOO'], { B: 'book', D: 'diamond', O: 'obsidian' }, 'vanilla');
 shaped('grindstone', 1, ['SCS', 'P P'], { S: 'stick', C: 'stone', P: 'planks' }, 'vanilla', { note: 'Vanilla uses a stone slab; plain stone here.' });
 shaped('compass', 1, [' I ', 'IRI', ' I '], { I: 'iron_ingot', R: 'redstone' }, 'vanilla');
+shaped('map', 1, ['PPP', 'PCP', 'PPP'], { P: 'paper', C: 'compass' }, 'vanilla');
+shaped('hopper', 1, ['I I', 'IPI', ' I '], { I: 'iron_ingot', P: 'planks' }, 'vanilla');
+shaped('crate', 1, ['PSP', 'S S', 'PSP'], { P: 'planks', S: 'stick' }, 'vanilla');
 shaped('fishing_rod', 1, ['  S', ' ST', 'S T'], { S: 'stick', T: 'string' }, 'vanilla');
 shaped('bucket', 1, ['I I', ' I '], { I: 'iron_ingot' }, 'vanilla');
 shapeless('water_bucket', 1, ['bucket'], 'game', { note: 'Fill a bucket from a water source.' });
@@ -171,7 +174,6 @@ shaped('crusher', 1, ['RCR', 'LIL', 'RCR'], { R: 'redstone', C: 'basic_circuit',
   returns: [{ item: 'bucket', n: 2 }],
 });
 shaped('energized_smelter', 1, ['RCR', 'GIG', 'RCR'], { R: 'redstone', C: 'basic_circuit', G: 'glass', I: 'steel_casing' }, 'mekanism');
-shaped('logistical_sorter', 1, ['IPI', 'ICI', 'III'], { I: 'iron_ingot', P: 'piston', C: 'basic_circuit' }, 'mekanism');
 
 const factoryBase: Record<string, ItemId> = {
   smelting: 'energized_smelter',

@@ -2,6 +2,10 @@
 // progress; finishing a target rolls its drops and costs 1 durability.
 // Tiers: -1 bare hands, 0 wood, 1 stone, 2 iron, 3 diamond.
 //
+// Biomes (River, Village, Taiga, Desert, Jungle, Dark Forest) are hidden until
+// you stumble on one while gathering in the same tab; then they stay open.
+// A Compass in storage doubles the odds and a Map quadruples them.
+//
 // Some zones are discoveries: a mineshaft, ravine or dungeon found while
 // mining, a pyramid in the desert, a temple in the jungle. They open for one
 // visit, run through a fixed set of fights and loot, then close again.
@@ -99,8 +103,8 @@ const RAVINE = find(
     creeper(0),
     spider(0),
     t('coal_ore', 'Coal Ore', STONE, 14, 0, 0, [d('coal', 2, 3)], { accent: '#1a1a1a', ...ORE(1) }),
-    t('iron_ore', 'Iron Ore', STONE, 16, 1, 0, [d('iron_ore', 1, 2)], { accent: '#d8af93' }),
-    t('gold_ore', 'Gold Ore', STONE, 16, 2, 0, [d('gold_ore', 1, 2)], { accent: '#f5d63a' }),
+    t('iron_ore', 'Iron Ore', STONE, 16, 1, 0, [d('iron_ore', 1, 2)], { accent: '#d8af93', ...ORE(1) }),
+    t('gold_ore', 'Gold Ore', STONE, 16, 2, 0, [d('gold_ore', 1, 2)], { accent: '#f5d63a', ...ORE(1) }),
     t('redstone_ore', 'Redstone Ore', STONE, 16, 2, 0, [d('redstone', 4, 5)], { accent: '#c41a1a', ...ORE(3) }),
     t('lapis_ore', 'Lapis Ore', STONE, 16, 1, 0, [d('lapis', 4, 8)], { accent: '#2346a8', ...ORE(3) }),
     t('diamond_ore', 'Diamond Ore', STONE, 20, 2, 0, [d('diamond')], { accent: '#5ee0d8', ...ORE(5) }),
@@ -170,7 +174,6 @@ export const CONTEXTS: readonly GatherContext[] = [
           t('dirt', 'Dirt', '#7a5534', 3, -1, 30, [d('dirt')], SHOVEL),
           t('sand', 'Sand', '#dbd3a0', 3, -1, 22, [d('sand')], SHOVEL),
           t('gravel', 'Gravel', '#857f7c', 4, -1, 16, [d('gravel'), d('flint', 1, 1, 150)], SHOVEL),
-          t('clay', 'Clay', '#9aa4b4', 3, -1, 8, [d('clay_ball', 4)], SHOVEL),
           t('stone', 'Stone', STONE, 8, 0, 60, [d('cobblestone')]),
           t('coal_ore', 'Coal Ore', STONE, 14, 0, 18, [d('coal')], { accent: '#1a1a1a', ...ORE(1) }),
           zombie(6, NIGHT),
@@ -189,12 +192,12 @@ export const CONTEXTS: readonly GatherContext[] = [
         targets: [
           t('stone', 'Stone', STONE, 8, 0, 36, [d('cobblestone')]),
           t('coal_ore', 'Coal Ore', STONE, 14, 0, 16, [d('coal')], { accent: '#1a1a1a', ...ORE(1) }),
-          t('iron_ore', 'Iron Ore', STONE, 16, 1, 15, [d('iron_ore')], { accent: '#d8af93' }),
-          t('copper_ore', 'Copper Ore', STONE, 16, 1, 12, [d('copper_ore')], { accent: '#d9773a' }),
-          t('tin_ore', 'Tin Ore', STONE, 16, 1, 10, [d('tin_ore')], { accent: '#d6dde2' }),
-          t('osmium_ore', 'Osmium Ore', STONE, 16, 1, 10, [d('osmium_ore')], { accent: '#9ab5d6' }),
+          t('iron_ore', 'Iron Ore', STONE, 16, 1, 15, [d('iron_ore')], { accent: '#d8af93', ...ORE(1) }),
+          t('copper_ore', 'Copper Ore', STONE, 16, 1, 12, [d('copper_ore')], { accent: '#d9773a', ...ORE(1) }),
+          t('tin_ore', 'Tin Ore', STONE, 16, 1, 10, [d('tin_ore')], { accent: '#d6dde2', ...ORE(1) }),
+          t('osmium_ore', 'Osmium Ore', STONE, 16, 1, 10, [d('osmium_ore')], { accent: '#9ab5d6', ...ORE(1) }),
           // ICBM sulfur ore. Saltpeter as a bonus drop is a game assumption.
-          t('sulfur_ore', 'Sulfur Ore', STONE, 16, 1, 10, [d('sulfur', 2, 4), d('saltpeter', 1, 2, 700)], { accent: '#e8d83a' }),
+          t('sulfur_ore', 'Sulfur Ore', STONE, 16, 1, 10, [d('sulfur', 2, 4), d('saltpeter', 1, 2, 700)], { accent: '#e8d83a', ...ORE(1) }),
           t('lapis_ore', 'Lapis Ore', STONE, 16, 1, 4, [d('lapis', 4, 8)], { accent: '#2346a8', ...ORE(3) }),
           t('redstone_ore', 'Redstone Ore', STONE, 16, 2, 6, [d('redstone', 4, 5)], { accent: '#c41a1a', ...ORE(3) }),
           // It's always dark underground.
@@ -215,12 +218,12 @@ export const CONTEXTS: readonly GatherContext[] = [
         ],
         targets: [
           t('deepslate', 'Deep Stone', '#5a5a60', 10, 0, 26, [d('cobblestone')]),
-          t('iron_ore', 'Iron Ore', STONE, 16, 1, 9, [d('iron_ore')], { accent: '#d8af93' }),
+          t('iron_ore', 'Iron Ore', STONE, 16, 1, 9, [d('iron_ore')], { accent: '#d8af93', ...ORE(1) }),
           t('redstone_ore', 'Redstone Ore', STONE, 16, 2, 12, [d('redstone', 4, 5)], { accent: '#c41a1a', ...ORE(3) }),
-          t('gold_ore', 'Gold Ore', STONE, 16, 2, 8, [d('gold_ore')], { accent: '#f5d63a' }),
+          t('gold_ore', 'Gold Ore', STONE, 16, 2, 8, [d('gold_ore')], { accent: '#f5d63a', ...ORE(1) }),
           t('diamond_ore', 'Diamond Ore', STONE, 20, 2, 4, [d('diamond')], { accent: '#5ee0d8', ...ORE(5) }),
           t('emerald_ore', 'Emerald Ore', STONE, 20, 2, 1, [d('emerald')], { accent: '#2fc760', ...ORE(5) }),
-          t('uranium_ore', 'Uranium Ore', '#5d6b55', 24, 3, 5, [d('uranium_ore')], { accent: '#7cf04a' }),
+          t('uranium_ore', 'Uranium Ore', '#5d6b55', 24, 3, 5, [d('uranium_ore')], { accent: '#7cf04a', ...ORE(1) }),
           t('obsidian', 'Obsidian', '#1e1430', 160, 3, 5, [d('obsidian')], { accent: '#4a2f7a' }),
           t('lava_pool', 'Lava Pool', '#f05a10', 4, 2, 6, [d('lava_bucket')], {
             accent: '#ffb030',
@@ -251,16 +254,46 @@ export const CONTEXTS: readonly GatherContext[] = [
             accent: '#4f8f2f',
           }),
           t('grass', 'Tall Grass', '#5aa83a', 1, -1, 22, [d('seeds', 1, 1, 500)], { tool: 'axe' }),
-          t('sugar_cane', 'Sugar Cane', '#8fd06a', 2, -1, 14, [d('sugar_cane', 1, 3)]),
           t('wheat', 'Wild Wheat', '#d8c25a', 2, -1, 10, [d('wheat', 1, 2), d('seeds', 0, 1)]),
           zombie(5, NIGHT),
           spider(4, NIGHT),
         ],
       },
       {
+        id: 'river',
+        name: 'River',
+        minTier: -1,
+        biome: true,
+        targets: [
+          t('sugar_cane', 'Sugar Cane', '#8fd06a', 2, -1, 30, [d('sugar_cane', 1, 3)]),
+          t('clay', 'Clay', '#9aa4b4', 3, -1, 18, [d('clay_ball', 4)], SHOVEL),
+          t('river_gravel', 'Gravel Bank', '#857f7c', 4, -1, 16, [d('gravel', 1, 2), d('flint', 1, 1, 200)], SHOVEL),
+          t('river_sand', 'Sand Bar', '#dbd3a0', 3, -1, 12, [d('sand', 1, 2)], SHOVEL),
+          t('willow', 'Willow', '#5a4a2a', 10, -1, 10, [d('log', 1, 3), d('sapling', 1, 1, 250)], { accent: '#5a8a3a' }),
+          zombie(4, NIGHT),
+          spider(3, NIGHT),
+        ],
+      },
+      {
+        id: 'village',
+        name: 'Village',
+        minTier: -1,
+        biome: true,
+        targets: [
+          t('farm', 'Wheat Farm', '#d8c25a', 3, -1, 30, [d('wheat', 2, 4), d('seeds', 1, 2)], { accent: '#6b4a2a' }),
+          t('hay', 'Hay Bale', '#d8b040', 5, -1, 14, [d('wheat', 4, 9)], { accent: '#9a6a20' }),
+          t('orchard', 'Apple Tree', '#6b5030', 10, -1, 12, [d('log', 1, 2), d('apple', 1, 2)], { accent: '#d83030' }),
+          t('bookcase', 'Library Shelf', '#8a6a40', 6, -1, 6, [d('book', 1, 2), d('paper', 1, 3)], { accent: '#c83a3a' }),
+          t('smithy', 'Blacksmith Chest', '#8a5a2a', 3, -1, 4, [d('iron_ingot', 1, 5), d('bread', 1, 3), d('obsidian', 1, 3, 300), d('apple', 1, 3, 500), d('diamond', 1, 2, 100)], { tool: 'axe', accent: '#d8a83a' }),
+          zombie(6, NIGHT),
+          creeper(3, NIGHT),
+        ],
+      },
+      {
         id: 'taiga',
         name: 'Snowy Taiga',
         minTier: 0,
+        biome: true,
         targets: [
           t('spruce', 'Spruce Tree', '#4a3820', 12, -1, 45, [d('log', 2, 4), d('sapling', 1, 1, 250)], { accent: '#2f5f3f' }),
           t('snow', 'Snow Drift', '#eef4fb', 2, -1, 30, [d('snowball', 2, 4)], SHOVEL),
@@ -270,12 +303,11 @@ export const CONTEXTS: readonly GatherContext[] = [
         ],
       },
       {
-        // Lots of sand for TNT and glass. A compass shows the way.
+        // Lots of sand for TNT and glass.
         id: 'desert',
         name: 'Desert',
         minTier: -1,
-        needs: 'compass',
-        needsHint: 'Needs a Compass in storage',
+        biome: true,
         discover: [['pyramid', 10]],
         targets: [
           t('dune', 'Sand Dune', '#e3d7a0', 3, -1, 60, [d('sand', 2, 4)], SHOVEL),
@@ -290,6 +322,7 @@ export const CONTEXTS: readonly GatherContext[] = [
         id: 'jungle',
         name: 'Jungle',
         minTier: 1,
+        biome: true,
         discover: [['jungle_temple', 8]],
         targets: [
           t('jungle_tree', 'Jungle Tree', '#5a4020', 16, -1, 45, [d('log', 3, 6), d('sapling', 1, 1, 200)], { accent: '#2f7a2f' }),
@@ -331,6 +364,7 @@ export const CONTEXTS: readonly GatherContext[] = [
         id: 'dark_forest',
         name: 'Dark Forest',
         minTier: 1,
+        biome: true,
         targets: [
           creeper(40),
           t('witch', 'Witch', '#4a2a5a', 12, -1, 12, [d('gunpowder', 0, 2), d('redstone', 0, 2), d('glowstone_dust', 0, 2), d('stick', 0, 2), d('spider_eye', 0, 1)], {
@@ -379,7 +413,7 @@ export const CONTEXTS: readonly GatherContext[] = [
         targets: [
           t('netherrack', 'Netherrack', '#7a2a2a', 3, 0, 46, [d('netherrack')]),
           t('quartz_ore', 'Nether Quartz Ore', '#7a2a2a', 14, 0, 16, [d('nether_quartz', 1, 2)], { accent: '#ece6dc', ...ORE(3) }),
-          t('glowstone', 'Glowstone', '#f6d26a', 3, -1, 10, [d('glowstone_dust', 2, 4)]),
+          t('glowstone', 'Glowstone', '#f6d26a', 3, -1, 10, [d('glowstone_dust', 2, 4)], { fortune: true }),
           t('soul_sand', 'Soul Sand', '#544034', 4, -1, 12, [d('soul_sand')], SHOVEL),
           t('blaze', 'Blaze', '#f0b020', 20, 1, 8, [d('blaze_rod', 1, 1, 600)], { accent: '#f05a10', ...MOB(6, 30, 8, 10) }),
           t('wither_skeleton', 'Wither Skeleton', '#2a2a2a', 20, 2, 6, [d('coal', 0, 1), d('bone', 0, 2), d('wither_skull', 1, 1, 80)], MOB(8, 20, 8)),

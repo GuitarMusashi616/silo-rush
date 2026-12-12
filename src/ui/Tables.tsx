@@ -6,6 +6,7 @@ import type { GameState, MachineInstance, ToolSlot } from '../core/state';
 import {
   ARMOR_SLOTS,
   bookQuote,
+  mergeQuote,
   enchantOffers,
   grindRefund,
   levelInfo,
@@ -225,9 +226,28 @@ export function AnvilBody({ store, state }: { store: GameStore; state: GameState
           })}
         </div>
       )}
+      {books.some(([id, n]) => n >= 2 && mergeQuote(id)) && (
+        <div class="anvil-ops">
+          <span class="muted tiny">Combine books</span>
+          {books.map(([id, n]) => {
+            const q = n >= 2 ? mergeQuote(id) : null;
+            if (!q) return null;
+            return (
+              <button key={id} class="offer plain" disabled={q.cost > level} onClick={() => store.dispatch({ t: 'mergeBooks', book: id })}>
+                <span class="offer-name">
+                  <Icon item={id} size={16} /> 2 × {bookLabel(id)} → {bookLabel(q.result)}
+                </span>
+                <span class={`offer-cost ${q.cost <= level ? '' : 'short'}`}>{q.cost}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
+
+const bookLabel = (id: string) => getItem(id).name.replace(/^Enchanted Book \((.*)\)$/, '$1');
 
 export function GrindstoneBody({ store, state }: { store: GameStore; state: GameState }) {
   const choices: Choice[] = worn(state).filter((c) => isEnchanted(c.slot));

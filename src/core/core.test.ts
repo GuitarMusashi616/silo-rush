@@ -3,7 +3,7 @@ import { checkCraft, gridPattern, matchGrid, RECIPE_BY_ID, RECIPES_FOR } from '.
 import { applyAction, step } from './game';
 import { add } from './inventory';
 import { nextStep, requirementTree } from './planner';
-import { createState, type GameState } from './state';
+import { createState, upgradeState, type GameState } from './state';
 import { toolPower } from './gather';
 import { armorPoints, enchantOffers, levelInfo, reduceDamage, xpForLevel } from './survival';
 
@@ -165,20 +165,22 @@ describe('machines and power', () => {
     expect(s.inv['steel_dust']).toBe(1);
   });
 
-  it('auto-feed unlocks with a logistical sorter', () => {
+  it('an auto-fed input keeps its item at 0 and refills from storage', () => {
     const s = createState(11);
     add(s, 'furnace', 1);
-    add(s, 'logistical_sorter', 1);
-    add(s, 'sand', 20);
+    add(s, 'sand', 3);
     add(s, 'coal', 5);
     applyAction(s, { t: 'place', item: 'furnace' });
     const uid = s.machines[0]!.uid;
-    expect(applyAction(s, { t: 'autofeed', uid, on: true }).some((e) => e.type === 'error')).toBe(true);
-    applyAction(s, { t: 'place', item: 'logistical_sorter' });
-    applyAction(s, { t: 'load', uid, item: 'sand', n: 1 });
-    applyAction(s, { t: 'autofeed', uid, on: true });
-    run(s, 2000);
-    expect(s.inv['glass']).toBe(10); // 5 coal x 8 smelts, limited by sand pulled in over time
+    applyAction(s, { t: 'feed', uid, port: 'in0', item: 'sand' });
+    applyAction(s, { t: 'feed', uid, port: 'fuel', item: 'coal' });
+    expect(s.inv['sand'] ?? 0).toBe(0);
+    run(s, 800);
+    expect(s.inv['glass']).toBe(3);
+    expect(s.machines[0]!.feeds.in0).toBe('sand');
+    add(s, 'sand', 2); // more sand turns up: the furnace takes it by itself
+    run(s, 500);
+    expect(s.inv['glass']).toBe(5);
   });
 });
 
@@ -215,7 +217,7 @@ describe('unloading machines', () => {
     const ev = applyAction(s, { t: 'unload', uid, slot: 'input' });
     expect(ev).toContainEqual({ type: 'unloaded', uid, stack: { item: 'iron_ore', n: 5 } });
     expect(s.inv['iron_ore']).toBe(5);
-    expect(s.machines[0]!.slots.every((x) => x.item === null)).toBe(true);
+    expect(s.machines[0]!.lanes.every((x) => x.item === null)).toBe(true);
     applyAction(s, { t: 'unload', uid, slot: 'fuel' });
     expect(s.inv['coal']).toBe(2); // one coal is already burning
     run(s, 400);
@@ -247,7 +249,7 @@ describe('unloading machines', () => {
     applyAction(s, { t: 'load', uid: m.uid, item: 'iron_ingot', n: 2 });
     m.infuse!.amount = 10;
     step(s); // starts one infusion (consumes 10 carbon)
-    expect(m.slots[0]!.item).toBe('iron_ingot');
+    expect(m.lanes[0]!.item).toBe('iron_ingot');
     applyAction(s, { t: 'unload', uid: m.uid, slot: 'input' });
     expect(s.inv['iron_ingot']).toBe(2);
     expect(m.infuse).toEqual({ type: 'carbon', amount: 10 });
@@ -341,30 +343,28 @@ describe('shovels, desert and base layout', () => {
     expect(toolPower(s, 'shovel')).toBe(18);
   });
 
-  it('the desert needs a compass and gives lots of sand', () => {
+  it('the desert has to be found first, and gives lots of sand', () => {
     const s = createState(4);
     applyAction(s, { t: 'zone', ctx: 'woodcutting', zone: 'desert' });
     expect(s.gather.woodcutting.zone).toBe('forest');
-    add(s, 'compass', 1);
+    s.biomes!['woodcutting:desert'] = true;
     applyAction(s, { t: 'zone', ctx: 'woodcutting', zone: 'desert' });
     expect(s.gather.woodcutting.zone).toBe('desert');
     for (let i = 0; i < 300; i++) applyAction(s, { t: 'click', ctx: 'woodcutting' });
     expect(s.inv['sand'] ?? 0).toBeGreaterThan(40);
   });
 
-  it('machines can be placed before another and moved around', () => {
+  it('machines sit in grid cells and swap places when moved', () => {
     const s = createState(5);
     add(s, 'furnace', 3);
     applyAction(s, { t: 'place', item: 'furnace' });
+    applyAction(s, { t: 'place', item: 'furnace', at: 4 });
     applyAction(s, { t: 'place', item: 'furnace' });
-    const [a, b] = s.machines.map((m) => m.uid);
-    applyAction(s, { t: 'place', item: 'furnace', before: a! });
-    const c = s.machines[0]!.uid;
-    expect(s.machines.map((m) => m.uid)).toEqual([c, a, b]);
-    applyAction(s, { t: 'move', uid: c, before: null });
-    expect(s.machines.map((m) => m.uid)).toEqual([a, b, c]);
-    applyAction(s, { t: 'move', uid: b!, before: a! });
-    expect(s.machines.map((m) => m.uid)).toEqual([b, a, c]);
+    expect(s.machines.map((m) => m.pos)).toEqual([0, 1, 4]);
+    const [a, , c] = s.machines.map((m) => m.uid);
+    applyAction(s, { t: 'move', uid: c!, at: 0 });
+    expect(s.machines.find((m) => m.uid === a)!.pos).toBe(4);
+    expect(s.machines.find((m) => m.uid === c)!.pos).toBe(0);
   });
 });
 
@@ -626,5 +626,181 @@ describe('anvil, grindstone and books', () => {
     add(s, 'book_fortune_2', 1);
     applyAction(s, { t: 'grind', target: { kind: 'item', item: 'book_fortune_2' } });
     expect(s.inv['book']).toBe(1);
+  });
+});
+
+describe('machine sides, hoppers, crates and factories', () => {
+  function powered(seed: number) {
+    const s = createState(seed);
+    add(s, 'ultimate_energy_cube', 1);
+    applyAction(s, { t: 'place', item: 'ultimate_energy_cube', at: 20 });
+    s.power.stored = 100_000_000;
+    s.power.capacity = 128_000_000;
+    return s;
+  }
+
+  it('a furnace pushes into an infuser, which pushes into another, which pushes down into a furnace', () => {
+    const s = powered(40);
+    add(s, 'furnace', 2);
+    add(s, 'metallurgic_infuser', 2);
+    add(s, 'iron_ore', 4);
+    add(s, 'coal', 400);
+    // Furnace (0) → Infuser (1) → Infuser (2) ↓ Furnace (5)
+    applyAction(s, { t: 'place', item: 'furnace', at: 0 });
+    applyAction(s, { t: 'place', item: 'metallurgic_infuser', at: 1 });
+    applyAction(s, { t: 'place', item: 'metallurgic_infuser', at: 2 });
+    applyAction(s, { t: 'place', item: 'furnace', at: 5 });
+    const [f1, i1, i2, f2] = [0, 1, 2, 5].map((p) => s.machines.find((m) => m.pos === p)!.uid);
+    applyAction(s, { t: 'side', uid: f1!, port: 'out', side: 'right' });
+    applyAction(s, { t: 'side', uid: i1!, port: 'out', side: 'right' });
+    applyAction(s, { t: 'side', uid: i2!, port: 'out', side: 'down' });
+    for (const uid of [i1!, i2!]) applyAction(s, { t: 'feed', uid, port: 'infuse', item: 'coal' });
+    for (const uid of [f1!, f2!]) applyAction(s, { t: 'feed', uid, port: 'fuel', item: 'coal' });
+    applyAction(s, { t: 'load', uid: f1!, item: 'iron_ore', n: 4 });
+    run(s, 4000);
+    expect(s.inv['steel_ingot']).toBe(4);
+    expect(s.inv['iron_ingot'] ?? 0).toBe(0);
+  });
+
+  it('an input facing a crate takes from it, and a hopper pushes one item at a time', () => {
+    const s = powered(41);
+    add(s, 'crate', 1);
+    add(s, 'hopper', 1);
+    add(s, 'crusher', 1);
+    add(s, 'cobblestone', 100);
+    add(s, 'gravel', 10);
+    applyAction(s, { t: 'place', item: 'crate', at: 0 });
+    applyAction(s, { t: 'place', item: 'crusher', at: 1 });
+    applyAction(s, { t: 'place', item: 'hopper', at: 2 });
+    const [crate, crusher, hopper] = s.machines.filter((m) => m.pos < 3).map((m) => m.uid);
+    applyAction(s, { t: 'load', uid: crate!, item: 'cobblestone', n: 1000 });
+    expect(s.machines[0]!.input).toEqual({ item: 'cobblestone', n: 100 });
+    applyAction(s, { t: 'side', uid: crusher!, port: 'in0', side: 'left' });
+    run(s, 2);
+    expect(s.machines[1]!.lanes[0]!.queue?.n ?? 0).toBeGreaterThan(0);
+    expect(s.machines[0]!.input!.n).toBeLessThan(100);
+    // The hopper holds gravel and pushes it left into the crusher.
+    applyAction(s, { t: 'unload', uid: crusher!, slot: 'input' });
+    applyAction(s, { t: 'side', uid: crusher!, port: 'in0', side: null });
+    applyAction(s, { t: 'load', uid: hopper!, item: 'gravel', n: 10 });
+    applyAction(s, { t: 'side', uid: hopper!, port: 'out', side: 'left' });
+    run(s, 8);
+    expect(s.machines[2]!.input!.n).toBe(8);
+  });
+
+  it('factory lanes run different items side by side', () => {
+    const s = powered(42);
+    add(s, 'basic_smelting_factory', 1);
+    add(s, 'iron_ore', 2);
+    add(s, 'sand', 2);
+    add(s, 'gold_ore', 2);
+    applyAction(s, { t: 'place', item: 'basic_smelting_factory' });
+    const uid = s.machines.find((m) => m.item === 'basic_smelting_factory')!.uid;
+    applyAction(s, { t: 'load', uid, item: 'iron_ore', n: 2 });
+    applyAction(s, { t: 'load', uid, item: 'sand', n: 2 });
+    applyAction(s, { t: 'load', uid, item: 'gold_ore', n: 2, lane: 2 });
+    const m = s.machines.find((x) => x.uid === uid)!;
+    expect(m.lanes.map((l) => l.queue?.item)).toEqual(['iron_ore', 'sand', 'gold_ore']);
+    run(s, 420);
+    expect([s.inv['iron_ingot'], s.inv['glass'], s.inv['gold_ingot']]).toEqual([2, 2, 2]);
+  });
+
+  it('a heat generator with fuel and a full grid waits instead of saying it has no fuel', () => {
+    const s = createState(43);
+    add(s, 'heat_generator', 1);
+    add(s, 'coal', 4);
+    applyAction(s, { t: 'place', item: 'heat_generator' });
+    const g = s.machines[0]!;
+    applyAction(s, { t: 'load', uid: g.uid, item: 'coal', n: 1 });
+    run(s, 2000); // burns it, fills its own buffer
+    applyAction(s, { t: 'load', uid: g.uid, item: 'coal', n: 3 });
+    step(s);
+    expect(g.status).toBe('standby');
+  });
+});
+
+describe('death, books, biomes and villages', () => {
+  it('dying wears everything you carry', () => {
+    const s = createState(50);
+    add(s, 'iron_sword', 1);
+    add(s, 'iron_helmet', 1);
+    applyAction(s, { t: 'equip', item: 'iron_sword' });
+    applyAction(s, { t: 'equip', item: 'iron_helmet' });
+    s.player.hp = 1;
+    s.tick = 4000;
+    s.player.food = 20;
+    // A creeper left alone does it.
+    for (let i = 0; i < 500 && s.gather.hunting.target !== 'creeper'; i++) {
+      s.gather.hunting.target = null;
+      applyAction(s, { t: 'click', ctx: 'hunting' });
+      s.player.hp = 1;
+    }
+    run(s, 40);
+    expect(s.player.dead).toBeGreaterThan(0);
+    expect(s.equipped.sword!.damage).toBeGreaterThanOrEqual(50);
+    expect(s.armor.head!.damage).toBeGreaterThanOrEqual(33);
+  });
+
+  it('two of the same book make the next level, and books stack onto enchanted gear', () => {
+    const s = createState(51);
+    add(s, 'anvil', 1);
+    applyAction(s, { t: 'place', item: 'anvil' });
+    s.player.xp = xpForLevel(30);
+    add(s, 'book_sharpness_2', 2);
+    applyAction(s, { t: 'mergeBooks', book: 'book_sharpness_2' });
+    expect(s.inv['book_sharpness_3']).toBe(1);
+    add(s, 'iron_sword', 1);
+    applyAction(s, { t: 'equip', item: 'iron_sword' });
+    s.equipped.sword!.ench = { looting: 2 };
+    applyAction(s, { t: 'applyBook', target: { kind: 'tool', slot: 'sword' }, book: 'book_sharpness_3' });
+    expect(s.equipped.sword!.ench).toEqual({ looting: 2, sharpness: 3 });
+  });
+
+  it('biomes turn up while gathering, faster with a map', () => {
+    const found = (withMap: boolean) => {
+      const s = createState(52);
+      if (withMap) add(s, 'map', 1);
+      let n = 0;
+      for (; n < 20000 && !s.biomes!['woodcutting:river']; n++) {
+        applyAction(s, { t: 'click', ctx: 'woodcutting' });
+        s.player.food = 20;
+      }
+      return n;
+    };
+    const plain = found(false);
+    expect(plain).toBeLessThan(20000);
+    expect(found(true)).toBeLessThan(plain);
+  });
+
+  it('villagers trade only while you are in the village', () => {
+    const s = createState(53);
+    add(s, 'wheat', 45);
+    applyAction(s, { t: 'trade', id: 'farmer_wheat', times: 5 });
+    expect(s.inv['emerald'] ?? 0).toBe(0);
+    s.biomes!['woodcutting:village'] = true;
+    applyAction(s, { t: 'zone', ctx: 'woodcutting', zone: 'village' });
+    applyAction(s, { t: 'trade', id: 'farmer_wheat', times: 5 });
+    expect(s.inv['emerald']).toBe(2);
+    expect(s.inv['wheat']).toBe(5);
+  });
+});
+
+describe('old saves', () => {
+  it('turn sorters into parts, slots into lanes, and keep the current biome open', () => {
+    const s = createState(60) as unknown as Record<string, unknown> & GameState;
+    const old = s.machines as unknown as Array<Record<string, unknown>>;
+    old.push(
+      { uid: 1, item: 'furnace', input: { item: 'iron_ore', n: 5 }, fuel: null, burnLeft: 0, burnTotal: 0, infuse: null, slots: [{ item: null, recipe: null, progress: 0, required: 0 }], autoFeed: true, feedItem: 'iron_ore', speed: 0, energy: 0, status: 'idle', charge: 0, made: 0 },
+      { uid: 2, item: 'logistical_sorter', input: null, fuel: null, burnLeft: 0, burnTotal: 0, infuse: null, slots: [], autoFeed: false, speed: 0, energy: 0, status: 'idle', charge: 0, made: 0 },
+    );
+    delete (s as Partial<GameState>).biomes;
+    s.gather.woodcutting.zone = 'desert';
+    upgradeState(s);
+    expect(s.machines.map((m) => m.item)).toEqual(['furnace']);
+    expect(s.inv['iron_ingot']).toBe(7);
+    const f = s.machines[0]!;
+    expect(f.lanes[0]!.queue).toEqual({ item: 'iron_ore', n: 5 });
+    expect(f.feeds.in0).toBe('iron_ore');
+    expect(s.biomes!['woodcutting:desert']).toBe(true);
   });
 });

@@ -114,7 +114,7 @@ export interface MachineRecipe {
 
 export interface MachineDef {
   item: ItemId;
-  kind: 'processor' | 'generator' | 'storage' | 'logistics' | 'defense' | 'enchanter' | 'anvil' | 'grindstone';
+  kind: 'processor' | 'generator' | 'storage' | 'hopper' | 'crate' | 'defense' | 'enchanter' | 'anvil' | 'grindstone';
   /** What a defense block does. */
   defense?: DefenseKind;
   process?: ProcessKind;
@@ -189,6 +189,8 @@ export interface GatherZone {
   color?: string;
   /** A discovery: the fixed run of target ids it holds. It closes once they're done. */
   temporary?: readonly string[];
+  /** A biome: hidden until you stumble on it while gathering in the same tab, then open for good. */
+  biome?: boolean;
   /** Discoveries this zone can turn up: [zone id, chance per mille per finished target]. */
   discover?: ReadonlyArray<readonly [string, number]>;
   targets: GatherTarget[];
