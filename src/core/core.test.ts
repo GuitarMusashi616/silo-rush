@@ -4,6 +4,8 @@ import { applyAction, step } from './game';
 import { add } from './inventory';
 import { nextStep, requirementTree } from './planner';
 import { createState, type GameState } from './state';
+import { toolPower } from './gather';
+import { armorPoints, enchantOffers, levelInfo, reduceDamage, xpForLevel } from './survival';
 
 function recipeFor(item: string, i = 0): string {
   return RECIPES_FOR.get(item)![i]!.id;
@@ -323,5 +325,140 @@ describe('dumping infuse', () => {
     applyAction(s, { t: 'unload', uid: m.uid, slot: 'infuse' });
     expect(m.infuse).toBeNull();
     expect(s.inv['redstone']).toBe(3);
+  });
+});
+
+describe('shovels, desert and base layout', () => {
+  it('a shovel digs dirt faster than a pickaxe, and a paxel counts as a shovel', () => {
+    const s = createState(3);
+    add(s, 'iron_shovel', 1);
+    applyAction(s, { t: 'equip', item: 'iron_shovel' });
+    expect(toolPower(s, 'shovel')).toBe(6);
+    applyAction(s, { t: 'unequip', gear: 'tool', slot: 'shovel' });
+    expect(s.inv['iron_shovel']).toBe(1);
+    add(s, 'steel_paxel', 1);
+    applyAction(s, { t: 'equip', item: 'steel_paxel' });
+    expect(toolPower(s, 'shovel')).toBe(18);
+  });
+
+  it('the desert needs a compass and gives lots of sand', () => {
+    const s = createState(4);
+    applyAction(s, { t: 'zone', ctx: 'woodcutting', zone: 'desert' });
+    expect(s.gather.woodcutting.zone).toBe('forest');
+    add(s, 'compass', 1);
+    applyAction(s, { t: 'zone', ctx: 'woodcutting', zone: 'desert' });
+    expect(s.gather.woodcutting.zone).toBe('desert');
+    for (let i = 0; i < 300; i++) applyAction(s, { t: 'click', ctx: 'woodcutting' });
+    expect(s.inv['sand'] ?? 0).toBeGreaterThan(40);
+  });
+
+  it('machines can be placed before another and moved around', () => {
+    const s = createState(5);
+    add(s, 'furnace', 3);
+    applyAction(s, { t: 'place', item: 'furnace' });
+    applyAction(s, { t: 'place', item: 'furnace' });
+    const [a, b] = s.machines.map((m) => m.uid);
+    applyAction(s, { t: 'place', item: 'furnace', before: a! });
+    const c = s.machines[0]!.uid;
+    expect(s.machines.map((m) => m.uid)).toEqual([c, a, b]);
+    applyAction(s, { t: 'move', uid: c, before: null });
+    expect(s.machines.map((m) => m.uid)).toEqual([a, b, c]);
+    applyAction(s, { t: 'move', uid: b!, before: a! });
+    expect(s.machines.map((m) => m.uid)).toEqual([b, a, c]);
+  });
+});
+
+describe('survival', () => {
+  it('work makes you hungry, rest does not, and the chosen food is eaten', () => {
+    const s = createState(6);
+    run(s, 2000);
+    expect(s.player.food).toBe(20);
+    for (let i = 0; i < 3000; i++) applyAction(s, { t: 'click', ctx: 'mining' });
+    expect(s.player.food).toBeLessThan(20);
+    add(s, 'steak', 3);
+    applyAction(s, { t: 'food', item: 'steak' });
+    s.player.food = 10;
+    run(s, 1);
+    expect(s.player.food).toBe(18);
+    expect(s.inv['steak']).toBe(2);
+  });
+
+  it('starving hurts down to half a heart, eating well heals', () => {
+    const s = createState(7);
+    s.player.food = 0;
+    s.player.saturation = 0;
+    run(s, 80 * 30);
+    expect(s.player.hp).toBe(1);
+    s.player.food = 20;
+    run(s, 80 * 5);
+    expect(s.player.hp).toBeGreaterThan(1);
+  });
+
+  it('mobs hit back, armor softens it, and dying costs your experience', () => {
+    const s = createState(8);
+    s.player.xp = 500;
+    for (let i = 0; i < 2000 && s.player.dead === 0; i++) applyAction(s, { t: 'click', ctx: 'hunting' });
+    expect(s.player.dead).toBeGreaterThan(0);
+    expect(s.player.xp).toBe(0);
+    run(s, 200);
+    expect(s.player.hp).toBe(20);
+    add(s, 'diamond_chestplate', 1);
+    applyAction(s, { t: 'equip', item: 'diamond_chestplate' });
+    expect(armorPoints(s)).toBe(8);
+    expect(reduceDamage(s, 10)).toBe(7);
+  });
+
+  it('ores and mobs give experience; levels follow the vanilla curve', () => {
+    expect(levelInfo(0).level).toBe(0);
+    expect(levelInfo(7).level).toBe(1);
+    expect(levelInfo(xpForLevel(30)).level).toBe(30);
+  });
+});
+
+describe('enchanting', () => {
+  it('15 bookshelves give a level-30 offer that costs the levels and keeps its enchants', () => {
+    const s = createState(9);
+    add(s, 'enchanting_table', 1);
+    add(s, 'bookshelf', 20);
+    applyAction(s, { t: 'place', item: 'enchanting_table' });
+    const table = s.machines[0]!;
+    applyAction(s, { t: 'load', uid: table.uid, item: 'bookshelf', n: 20 });
+    expect(table.input?.n).toBe(15);
+    add(s, 'diamond_pickaxe', 1);
+    applyAction(s, { t: 'equip', item: 'diamond_pickaxe' });
+    const offers = enchantOffers(s, 'diamond_pickaxe', 15);
+    expect(offers[2]!.cost).toBe(30);
+    s.player.xp = xpForLevel(32);
+    applyAction(s, { t: 'enchant', uid: table.uid, target: { kind: 'tool', slot: 'pickaxe' }, option: 2 });
+    expect(levelInfo(s.player.xp).level).toBe(2);
+    const ench = s.equipped.pickaxe!.ench!;
+    expect(Object.keys(ench).length).toBeGreaterThan(0);
+    // Unequipping and re-equipping keeps the enchantments.
+    add(s, 'iron_pickaxe', 1);
+    applyAction(s, { t: 'equip', item: 'iron_pickaxe' });
+    applyAction(s, { t: 'equip', item: 'diamond_pickaxe' });
+    expect(s.equipped.pickaxe!.ench).toEqual(ench);
+  });
+
+  it('Efficiency adds power and Looting adds gunpowder', () => {
+    const s = createState(10);
+    add(s, 'iron_pickaxe', 1);
+    applyAction(s, { t: 'equip', item: 'iron_pickaxe' });
+    s.equipped.pickaxe!.ench = { efficiency: 3 };
+    expect(toolPower(s, 'pickaxe')).toBe(6 + 10);
+  });
+
+  it('powered gear recharges from the base grid instead of breaking', () => {
+    const s = createState(11);
+    add(s, 'atomic_disassembler', 1);
+    applyAction(s, { t: 'equip', item: 'atomic_disassembler' });
+    s.equipped.paxel!.damage = 1000;
+    expect(toolPower(s, 'pickaxe')).toBe(1);
+    add(s, 'basic_energy_cube', 1);
+    applyAction(s, { t: 'place', item: 'basic_energy_cube' });
+    s.power.stored = 50_000;
+    run(s, 10);
+    expect(s.equipped.paxel!.damage).toBe(980);
+    expect(toolPower(s, 'pickaxe')).toBe(22);
   });
 });

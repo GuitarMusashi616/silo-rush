@@ -3,6 +3,7 @@
 // Pure DOM + Web Animations, driven by simulation events.
 import { GOALS } from '../data/goals';
 import { getItem } from '../data/items';
+import { enchantLabel } from '../data/enchants';
 import type { GameEvent } from '../core/events';
 import { fmtTime } from './format';
 import { iconSvg } from './icons';
@@ -216,6 +217,25 @@ function handle(events: GameEvent[]): void {
         });
         break;
       }
+      case 'hurt':
+        pulse('.survival', 'flash-hurt');
+        if (e.source === 'starving') break;
+        pulse('[data-gather-target]', 'flash-hurt');
+        break;
+      case 'died':
+        toast(`You were killed by ${e.source === 'starving' ? 'hunger' : e.source}${e.levels ? ` and lost ${e.levels} levels` : ''}.`, 'bad');
+        break;
+      case 'levelUp':
+        if (e.level % 5 === 0) toast(`Level ${e.level}!`, 'split');
+        break;
+      case 'enchanted':
+        toast(
+          `${getItem(e.item).name}: ${Object.entries(e.ench)
+            .map(([id, l]) => enchantLabel(id, l))
+            .join(', ')}`,
+          'split',
+        );
+        break;
       case 'toolBroke':
         toast(
           e.replacedWith

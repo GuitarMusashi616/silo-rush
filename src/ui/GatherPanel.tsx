@@ -2,6 +2,10 @@ import { CONTEXTS, getContext } from '../data/gathering';
 import { getItem } from '../data/items';
 import { activeTool, bestToolInInventory, canEnterZone, currentTarget, isContextUnlocked, toolPower, toolTier, zoneOf } from '../core/gather';
 import type { GameState } from '../core/state';
+import { armorPoints, levelInfo, maxUses } from '../core/survival';
+import { enchantLabel } from '../data/enchants';
+import { ITEMS } from '../data/items';
+import { SURVIVAL } from '../data/survival';
 import type { ContextId, GatherTarget } from '../core/types';
 import { Bar, Icon, Panel, TIER_NAMES, toolNeed } from './common';
 import { targetSvg } from './icons';
@@ -20,7 +24,8 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
   const zone = zoneOf(state, ctx);
   const g = state.gather[ctx];
   const target = currentTarget(state, ctx);
-  const toolKind = context.tool;
+  // The tool that matters is the one for what's in front of you (a shovel for sand, a sword for a blaze).
+  const toolKind = target?.tool ?? context.tool;
   const slot = activeTool(state, toolKind);
   const toolDef = slot ? getItem(slot.item) : null;
   const best = bestToolInInventory(state, toolKind);
@@ -31,6 +36,7 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
 
   return (
     <Panel title="Gather" class="gather">
+      <SurvivalHud store={store} state={state} />
       <div class="tabs" role="tablist">
         {CONTEXTS.map((c, i) => {
           const open = isContextUnlocked(state, c.id);
@@ -65,7 +71,7 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
                   key={z.id}
                   class={`chip ${z.id === zone.id ? 'active' : ''}`}
                   disabled={!ok}
-                  title={ok ? z.name : `Needs a ${toolNeed(toolKind, z.minTier)}`}
+                  title={ok ? z.name : z.needs && !(state.inv[z.needs] ?? 0) ? z.needsHint : `Needs a ${toolNeed(context.tool, z.minTier)}`}
                   onClick={() => store.dispatch({ t: 'zone', ctx, zone: z.id })}
                 >
                   {ok ? '' : '🔒 '}
@@ -75,7 +81,21 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
             })}
           </div>
 
-          <button class="target" data-gather-target onClick={() => store.dispatch({ t: 'click', ctx })} aria-label={`Gather ${target?.name ?? ''}`}>
+          {context.zones.some((z) => z.needs && !canEnterZone(state, ctx, z)) && (
+            <p class="muted tiny">🔒 {context.zones.find((z) => z.needs && !canEnterZone(state, ctx, z))!.needsHint}</p>
+          )}
+          <button
+            class={`target ${state.player.dead ? 'dead' : ''}`}
+            data-gather-target
+            onClick={() => store.dispatch({ t: 'click', ctx })}
+            aria-label={`Gather ${target?.name ?? ''}`}
+          >
+            {state.player.dead > 0 && (
+              <span class="dead-cover">
+                You died
+                <small>Respawning in {Math.ceil(state.player.dead / 20)} s</small>
+              </span>
+            )}
             <span
               class="target-art"
               dangerouslySetInnerHTML={{ __html: target ? targetSvg(target.color, target.accent, 120, crack) : targetSvg('#3a3a44', undefined, 120, 0) }}
@@ -83,7 +103,15 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
             <span class="target-name">{target ? target.name : 'Click to start'}</span>
             {target && <Bar value={g.progress} max={target.hardness} kind="hit" label={`${g.progress}/${target.hardness}`} />}
           </button>
-          <p class="hint muted">Hold Space to keep clicking · power {toolPower(state, toolKind)} per click</p>
+          <p class="hint muted">
+            Hold Space to keep clicking · power {toolPower(state, toolKind)} per click
+            {target?.hostile && (
+              <span class="danger">
+                {' '}
+                · fights back: {target.hostile.damage / 2} ♥ per hit
+              </span>
+            )}
+          </p>
 
           <div class="tool-slot">
             {slot && toolDef ? (
@@ -92,19 +120,24 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
                 <div class="tool-info">
                   <div>
                     {toolDef.name} <span class="muted">· {TIER_NAMES[toolDef.tool!.tier]} tier</span>
+                    {Object.entries(slot.ench ?? {}).map(([id, l]) => (
+                      <span key={id} class="ench-tag">
+                        {enchantLabel(id, l)}
+                      </span>
+                    ))}
                   </div>
                   <Bar
-                    value={toolDef.tool!.durability - slot.damage}
-                    max={toolDef.tool!.durability}
-                    kind="durability"
-                    label={`${toolDef.tool!.durability - slot.damage}/${toolDef.tool!.durability}`}
+                    value={maxUses(toolDef) - slot.damage}
+                    max={maxUses(toolDef)}
+                    kind={toolDef.powered ? 'energy' : 'durability'}
+                    label={toolDef.powered ? `⚡ ${maxUses(toolDef) - slot.damage}/${maxUses(toolDef)} uses` : `${maxUses(toolDef) - slot.damage}/${maxUses(toolDef)}`}
                   />
                 </div>
               </>
             ) : (
               <div class="tool-info">
                 <div>Bare hands</div>
-                <div class="muted">Slow, and only the softest targets.</div>
+                <div class="muted">{toolKind === context.tool ? 'Slow, and only the softest targets.' : `A ${toolKind} would be faster here.`}</div>
               </div>
             )}
             {bestBetter && best && (
@@ -134,7 +167,11 @@ function FindRow({ state, ctx, t }: { state: GameState; ctx: ContextId; t: Gathe
   return (
     <li class={ok ? '' : 'locked'}>
       <span class="find-art" dangerouslySetInnerHTML={{ __html: targetSvg(t.color, t.accent, 18, 0) }} />
-      <span class="find-name">{t.name}</span>
+      <span class="find-name">
+        {t.name}
+        {t.tool === 'shovel' && <span class="muted tiny"> · shovel</span>}
+        {t.hostile && <span class="danger tiny"> · hits {t.hostile.damage / 2}♥</span>}
+      </span>
       <span class="find-drops">
         {t.drops.map((d) => (
           <Icon key={d.item} item={d.item} size={16} />
@@ -143,5 +180,64 @@ function FindRow({ state, ctx, t }: { state: GameState; ctx: ContextId; t: Gathe
       {!tierOk && <span class="need">needs {toolNeed(kind, t.minTier)}</span>}
       {tierOk && !consumeOk && t.consumes && <span class="need">needs {getItem(t.consumes.item).name}</span>}
     </li>
+  );
+}
+
+/** Ten icons, each worth two points: full, half or empty. */
+function Pips({ value, max, kind, label }: { value: number; max: number; kind: 'heart' | 'food' | 'armor'; label: string }) {
+  const glyph = kind === 'heart' ? '♥' : kind === 'food' ? '🍗' : '◆';
+  return (
+    <span class={`pips ${kind}`} role="img" aria-label={label} title={label}>
+      {Array.from({ length: max / 2 }, (_, i) => {
+        const fill = Math.max(0, Math.min(2, value - i * 2));
+        return (
+          <span key={i} class={`pip f${fill}`}>
+            {glyph}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function SurvivalHud({ store, state }: { store: GameStore; state: GameState }) {
+  const p = state.player;
+  const lv = levelInfo(p.xp);
+  const armor = armorPoints(state);
+  const foods = Object.entries(state.inv).filter(([id, n]) => n > 0 && ITEMS.get(id)?.food);
+  const eating = p.eat ? ITEMS.get(p.eat) : null;
+  const left = p.eat ? (state.inv[p.eat] ?? 0) : 0;
+  return (
+    <div class={`survival ${p.hp <= 6 && !p.dead ? 'low' : ''}`}>
+      <div class="pip-rows">
+        <Pips value={Math.max(0, p.hp)} max={SURVIVAL.maxHp} kind="heart" label={`Health ${p.hp}/20`} />
+        <Pips value={p.food} max={SURVIVAL.maxFood} kind="food" label={`Food ${p.food}/20 (saturation ${Math.round(p.saturation / 10)})`} />
+        {armor > 0 && <Pips value={armor} max={20} kind="armor" label={`Armor ${armor} (−${armor * 4}% damage)`} />}
+      </div>
+      <div class="xp" title={`${lv.into}/${lv.need} experience to level ${lv.level + 1}. Spend levels at an Enchanting Table.`}>
+        <span class="xp-level">{lv.level}</span>
+        <span class="xp-bar">
+          <span style={{ width: `${(lv.into / lv.need) * 100}%` }} />
+        </span>
+      </div>
+      <label class="eat-pick" title="Eaten automatically when you get hungry. Mining, chopping and fighting make you hungry; resting doesn't.">
+        <span class="muted tiny">Eats</span>
+        <select
+          value={p.eat ?? ''}
+          onChange={(e) => store.dispatch({ t: 'food', item: (e.currentTarget as HTMLSelectElement).value || null })}
+        >
+          <option value="">Nothing</option>
+          {p.eat && !foods.some(([id]) => id === p.eat) && <option value={p.eat}>{eating?.name} (none left)</option>}
+          {foods.map(([id, n]) => (
+            <option key={id} value={id}>
+              {getItem(id).name} ×{n} (+{ITEMS.get(id)!.food!.hunger})
+            </option>
+          ))}
+        </select>
+        {p.eat && left === 0 && <span class="danger tiny">out!</span>}
+      </label>
+      {p.food <= 6 && !p.eat && foods.length > 0 && <p class="danger tiny hud-warn">Hungry: pick a food to eat.</p>}
+      {p.food <= 0 && <p class="danger tiny hud-warn">Starving: half power until you eat.</p>}
+    </div>
   );
 }

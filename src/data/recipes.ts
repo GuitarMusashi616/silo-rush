@@ -6,7 +6,7 @@
 //   WIRE = copper wire, MOTOR = motor, BATTERY = energy tablet.
 // Values we could not read are marked source 'assumed'.
 import type { CraftRecipe, InfuseType, ItemId, MachineRecipe, Source, Stack } from '../core/types';
-import { EXPLOSIVES } from './items';
+import { EXPLOSIVES, MATERIALS } from './items';
 
 const crafts: CraftRecipe[] = [];
 const machines: MachineRecipe[] = [];
@@ -72,27 +72,39 @@ shaped('stick', 4, ['P', 'P'], { P: 'planks' }, 'vanilla');
 shaped('crafting_table', 1, ['PP', 'PP'], { P: 'planks' }, 'vanilla');
 shaped('furnace', 1, ['CCC', 'C C', 'CCC'], { C: 'cobblestone' }, 'vanilla');
 
-const toolMats: Array<[prefix: string, mat: ItemId, src: Source]> = [
-  ['wooden', 'planks', 'vanilla'],
-  ['stone', 'cobblestone', 'vanilla'],
-  ['iron', 'iron_ingot', 'vanilla'],
-  ['gold', 'gold_ingot', 'vanilla'],
-  ['diamond', 'diamond', 'vanilla'],
-  ['lapis', 'lapis', 'mekanism'],
-  ['osmium', 'osmium_ingot', 'mekanism'],
-  ['bronze', 'bronze_ingot', 'mekanism'],
-  ['steel', 'steel_ingot', 'mekanism'],
-];
-for (const [prefix, mat, src] of toolMats) {
-  shaped(`${prefix}_pickaxe`, 1, ['XXX', ' T ', ' T '], { X: mat, T: 'stick' }, src);
+// Tools and armor for every material (vanilla shapes; MekanismTools uses the same ones).
+for (const m of MATERIALS) {
+  const X = m.mat;
+  const kinds = m.tools ?? ['pickaxe', 'axe', 'shovel', 'sword'];
+  if (kinds.includes('pickaxe')) shaped(`${m.prefix}_pickaxe`, 1, ['XXX', ' T ', ' T '], { X, T: 'stick' }, m.source);
+  if (kinds.includes('axe')) shaped(`${m.prefix}_axe`, 1, ['XX', 'XT', ' T'], { X, T: 'stick' }, m.source);
+  if (kinds.includes('shovel')) shaped(`${m.prefix}_shovel`, 1, ['X', 'T', 'T'], { X, T: 'stick' }, m.source);
+  if (kinds.includes('sword')) shaped(`${m.prefix}_sword`, 1, ['X', 'X', 'T'], { X, T: 'stick' }, m.source);
+  if (m.paxel) {
+    shaped(`${m.prefix}_paxel`, 1, ['AYZ', ' T ', ' T '], { A: `${m.prefix}_axe`, Y: `${m.prefix}_pickaxe`, Z: `${m.prefix}_shovel`, T: 'stick' }, m.source);
+  }
+  if (m.armor) {
+    shaped(`${m.prefix}_helmet`, 1, ['XXX', 'X X'], { X }, m.source);
+    shaped(`${m.prefix}_chestplate`, 1, ['X X', 'XXX', 'XXX'], { X }, m.source);
+    shaped(`${m.prefix}_leggings`, 1, ['XXX', 'X X', 'X X'], { X }, m.source);
+    shaped(`${m.prefix}_boots`, 1, ['X X', 'X X'], { X }, m.source);
+  }
 }
-for (const [prefix, mat, src] of toolMats.filter(([p]) => ['wooden', 'stone', 'iron', 'diamond', 'bronze', 'steel'].includes(p))) {
-  shaped(`${prefix}_axe`, 1, ['XX', 'XT', ' T'], { X: mat, T: 'stick' }, src);
-  shaped(`${prefix}_sword`, 1, ['X', 'X', 'T'], { X: mat, T: 'stick' }, src);
-}
-shaped('steel_paxel', 1, ['XYZ', ' T ', ' T '], { X: 'steel_axe', Y: 'steel_pickaxe', Z: 'steel_ingot', T: 'stick' }, 'mekanism', {
-  note: 'Mekanism uses a steel shovel in the Z slot; this game has no shovels, so a steel ingot stands in.',
+// Mekanism's powered gear.
+shaped('atomic_disassembler', 1, ['AEA', 'ACA', ' O '], { A: 'enriched_alloy', E: 'energy_tablet', C: 'advanced_circuit', O: 'refined_obsidian_ingot' }, 'assumed', {
+  note: 'Layout from Mekanism; the middle part is a guess.',
 });
+shaped('free_runners', 1, ['C C', 'AEA', 'A A'], { C: 'basic_circuit', A: 'enriched_alloy', E: 'energy_tablet' }, 'mekanism');
+shaped('electric_bow', 1, [' AB', 'E B', ' AB'], { A: 'enriched_alloy', B: 'string', E: 'energy_tablet' }, 'mekanism');
+// Mekanism makes these two in an Osmium Compressor fed with osmium; here the osmium goes in directly.
+shapeless('glowstone_ingot', 1, ['glowstone_dust', 'osmium_ingot'], 'assumed', { note: 'Mekanism uses an Osmium Compressor.' });
+shapeless('refined_obsidian_ingot', 1, ['refined_obsidian_dust', 'osmium_ingot'], 'assumed', { note: 'Mekanism uses an Osmium Compressor.' });
+// Food, books and enchanting.
+shaped('bread', 1, ['WWW'], { W: 'wheat' }, 'vanilla');
+shapeless('book', 1, ['paper', 'paper', 'paper', 'leather'], 'vanilla');
+shaped('bookshelf', 1, ['PPP', 'BBB', 'PPP'], { P: 'planks', B: 'book' }, 'vanilla');
+shaped('enchanting_table', 1, [' B ', 'DOD', 'OOO'], { B: 'book', D: 'diamond', O: 'obsidian' }, 'vanilla');
+shaped('compass', 1, [' I ', 'IRI', ' I '], { I: 'iron_ingot', R: 'redstone' }, 'vanilla');
 shaped('fishing_rod', 1, ['  S', ' ST', 'S T'], { S: 'stick', T: 'string' }, 'vanilla');
 shaped('bucket', 1, ['I I', ' I '], { I: 'iron_ingot' }, 'vanilla');
 shapeless('water_bucket', 1, ['bucket'], 'game', { note: 'Fill a bucket from a water source.' });
@@ -268,6 +280,7 @@ for (const [inp, out] of [
   ['cobblestone', 'stone'],
   ['log', 'charcoal'],
   ['raw_beef', 'steak'],
+  ['raw_chicken', 'cooked_chicken'],
   ['fish', 'cooked_fish'],
   ['netherrack', 'stone'],
 ] as const) {
@@ -304,6 +317,7 @@ infuse('redstone', 'osmium_ingot', 'basic_circuit');
 infuse('diamond', 'enriched_alloy', 'reinforced_alloy');
 infuse('obsidian', 'reinforced_alloy', 'atomic_alloy');
 infuse('tin', 'copper_ingot', 'bronze_ingot');
+infuse('diamond', 'obsidian_dust', 'refined_obsidian_dust');
 
 export const CRAFT_RECIPES: readonly CraftRecipe[] = crafts;
 export const MACHINE_RECIPES: readonly MachineRecipe[] = machines;

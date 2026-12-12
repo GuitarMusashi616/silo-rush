@@ -87,8 +87,9 @@ export function App({ store }: { store: GameStore }) {
     };
     const onUp = (e: KeyboardEvent) => {
       if (e.code !== 'Space') return;
-      // Stop the browser "pressing" a focused button on Space release.
-      if (!typing(e)) e.preventDefault();
+      // Stop the browser "pressing" a focused button on Space release, including
+      // a dialog's button that appeared while Space was held (the victory screen).
+      if (timer || !typing(e)) e.preventDefault();
       stop();
     };
     window.addEventListener('keydown', onDown);

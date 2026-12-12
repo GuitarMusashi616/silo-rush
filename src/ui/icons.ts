@@ -78,6 +78,8 @@ function shape(d: ItemDef): string {
       return `<rect x="5" y="7" width="22" height="18" rx="2" fill="${c}" stroke="${dark}" stroke-width="1.2"/><path d="M9 12 H23 M9 16 H19 M9 20 H23" stroke="${light}" stroke-width="1.4"/><rect x="2" y="11" width="3" height="2" fill="#c8a030"/><rect x="27" y="19" width="3" height="2" fill="#c8a030"/>`;
     case 'tool':
       return toolShape(d, c, dark);
+    case 'armor':
+      return armorShape(d.armor?.slot ?? 'chest', c, dark, light);
     case 'machine':
     case 'generator':
     case 'storage':
@@ -103,6 +105,8 @@ function toolShape(d: ItemDef, head: string, dark: string): string {
       return `${handle}<path d="M8 9 Q19 2 28 12 L25 13 Q19 7 10 11 Z" fill="${head}" stroke="${dark}" stroke-width="1"/>`;
     case 'axe':
       return `${handle}<path d="M17 5 L26 6 L27 15 L21 13 Z" fill="${head}" stroke="${dark}" stroke-width="1"/>`;
+    case 'shovel':
+      return `<path d="M7 27 L19 13" stroke="#7a5230" stroke-width="3" stroke-linecap="round"/><path d="M17 11 Q21 3 28 4 Q29 11 21 15 Z" fill="${head}" stroke="${dark}" stroke-width="1"/>`;
     case 'sword':
       return `<path d="M25 4 L28 4 L28 7 L13 22 L10 19 Z" fill="${head}" stroke="${dark}" stroke-width="1"/><path d="M8 18 L14 24" stroke="#5a3a20" stroke-width="3"/><path d="M5 27 L10 22" stroke="#7a5230" stroke-width="3" stroke-linecap="round"/>`;
     case 'rod':
@@ -123,4 +127,17 @@ export function shade(hex: string, amt: number): string {
   const v = parseInt(m[1]!, 16);
   const ch = (shift: number) => Math.max(0, Math.min(255, ((v >> shift) & 255) + amt));
   return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0')}`;
+}
+
+function armorShape(slot: string, c: string, dark: string, light: string): string {
+  switch (slot) {
+    case 'head':
+      return `<path d="M6 20 L6 12 Q6 5 16 5 Q26 5 26 12 L26 20 L21 20 L21 15 L11 15 L11 20 Z" fill="${c}" stroke="${dark}" stroke-width="1.2"/><path d="M9 9 Q16 6 23 9" stroke="${light}" stroke-width="1.5" fill="none"/>`;
+    case 'legs':
+      return `<path d="M8 5 L24 5 L25 28 L19 28 L16 13 L13 28 L7 28 Z" fill="${c}" stroke="${dark}" stroke-width="1.2"/><rect x="8" y="5" width="16" height="3" fill="${light}" opacity="0.6"/>`;
+    case 'feet':
+      return `<path d="M5 12 L12 12 L12 24 L4 24 Z M20 12 L27 12 L28 24 L20 24 Z" fill="${c}" stroke="${dark}" stroke-width="1.2"/><path d="M5 14 H11 M21 14 H27" stroke="${light}" stroke-width="1.4"/>`;
+    default:
+      return `<path d="M4 9 L10 4 L13 7 Q16 9 19 7 L22 4 L28 9 L25 14 L23 13 L23 28 L9 28 L9 13 L7 14 Z" fill="${c}" stroke="${dark}" stroke-width="1.2"/><path d="M12 12 L20 12" stroke="${light}" stroke-width="1.5"/>`;
+  }
 }

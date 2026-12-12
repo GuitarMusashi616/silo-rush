@@ -4,11 +4,17 @@ import { getItem } from '../data/items';
 import { getMachine, MACHINES } from '../data/machines';
 import { MACHINE_RECIPE_BY_ID } from '../core/crafting';
 import { findRecipe, infuseSources, isDay, opTime, slotFor, slotUsage } from '../core/machines';
-import type { GameState, MachineInstance } from '../core/state';
+import type { GameState, MachineInstance, ToolSlot } from '../core/state';
 import type { MachineDef, MachineRecipe } from '../core/types';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Bar, Icon, infuseFrom, Panel } from './common';
-import { dragged, dropped } from './drag';
+import { dragged, dropped, endDrag, startDrag } from './drag';
+import { ARMOR_SLOTS, enchantOffers, levelInfo, shelvesAt, type EnchantTarget } from '../core/survival';
+import { enchantLabel, MAX_SHELVES } from '../data/enchants';
+
+const MACHINE_TYPE = 'application/x-silo-machine';
+/** Blocks with no running status to show. */
+const QUIET = new Set<MachineDef['kind']>(['storage', 'logistics', 'enchanter']);
 import { fmt } from './format';
 import type { GameStore } from './store';
 
@@ -102,13 +108,52 @@ const STATUS: Record<MachineInstance['status'], [string, string]> = {
 
 export function MachinesPanel({ store, state, focus }: { store: GameStore; state: GameState; focus: Set<string> }) {
   const placeable = Object.entries(state.inv).filter(([id, n]) => n > 0 && MACHINES.has(id));
+  const [over, setOver] = useState(false);
+  // Dropping a machine (from Storage) or a moved card anywhere else in the base puts it at the end.
+  const accepts = (e: DragEvent) => {
+    const item = dragged(e);
+    return (item && MACHINES.has(item)) || e.dataTransfer?.types.includes(MACHINE_TYPE);
+  };
   return (
     <Panel title="Base" class="machines">
+      <div
+        class={`base-drop ${over ? 'over' : ''}`}
+        onDragOver={(e) => {
+          if (!accepts(e)) return;
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOver(false);
+        }}
+        onDrop={(e) => {
+          setOver(false);
+          const moving = e.dataTransfer?.getData(MACHINE_TYPE);
+          if (moving) {
+            e.preventDefault();
+            store.dispatch({ t: 'move', uid: Number(moving), before: null });
+            return;
+          }
+          const item = dropped(e);
+          if (item && MACHINES.has(item)) {
+            e.preventDefault();
+            store.dispatch({ t: 'place', item });
+          }
+        }}
+      >
       {placeable.length > 0 && (
         <div class="place-row">
           <span class="muted small">Ready to place:</span>
           {placeable.map(([id, n]) => (
-            <button key={id} class="btn small place" onClick={() => store.dispatch({ t: 'place', item: id })}>
+            <button
+              key={id}
+              class="btn small place"
+              title="Click to place, or drag it to where you want it in the base"
+              draggable
+              onDragStart={(e) => startDrag(e, id)}
+              onDragEnd={endDrag}
+              onClick={() => store.dispatch({ t: 'place', item: id })}
+            >
               <Icon item={id} size={18} /> {getItem(id).name} {n > 1 ? `×${n}` : ''}
             </button>
           ))}
@@ -119,7 +164,7 @@ export function MachinesPanel({ store, state, focus }: { store: GameStore; state
           <p>No machines yet.</p>
           <p class="muted">
             Craft a <b>Furnace</b> (8 cobblestone, needs a Crafting Table) to start smelting. Later: Mekanism machines, generators and
-            energy cubes.
+            energy cubes. Click a machine in Storage to place it, or drag it here.
           </p>
         </div>
       ) : (
@@ -129,6 +174,8 @@ export function MachinesPanel({ store, state, focus }: { store: GameStore; state
           ))}
         </div>
       )}
+      {state.machines.length > 1 && <p class="muted tiny">Drag a machine by its ⠿ handle to rearrange the base.</p>}
+      </div>
     </Panel>
   );
 }
@@ -137,7 +184,7 @@ function MachineCard({ store, state, m, focus }: { store: GameStore; state: Game
   const def = getMachine(m.item)!;
   const [label, tone] = STATUS[m.status];
   const [picking, setPicking] = useState(false);
-  const [drop, setDrop] = useState<'' | 'ok' | 'half' | 'bad'>('');
+  const [drop, setDrop] = useState<'' | 'ok' | 'half' | 'bad' | 'before'>('');
   // Everything in storage that fits this machine, most useful first. The order
   // never depends on stack sizes or what was loaded last, so buttons don't jump.
   const options = Object.entries(state.inv)
@@ -157,31 +204,64 @@ function MachineCard({ store, state, m, focus }: { store: GameStore; state: Game
 
   return (
     <article
-      class={`machine kind-${def.kind} tone-${def.kind === 'storage' || def.kind === 'logistics' ? 'none' : tone} ${drop ? `drop-${drop}` : ''}`}
+      class={`machine kind-${def.kind} tone-${QUIET.has(def.kind) ? 'none' : tone} ${drop ? `drop-${drop}` : ''}`}
       data-machine={m.uid}
       onDragOver={(e) => {
+        if (e.dataTransfer?.types.includes(MACHINE_TYPE)) {
+          e.preventDefault();
+          e.stopPropagation();
+          setDrop('before');
+          return;
+        }
         const item = dragged(e);
         if (!item) return;
         e.preventDefault();
-        setDrop(slotFor(m, item) ? (e.shiftKey ? 'half' : 'ok') : 'bad');
+        e.stopPropagation();
+        // A machine from Storage is placed in front of this one; anything else is loaded into it.
+        setDrop(slotFor(m, item) ? (e.shiftKey ? 'half' : 'ok') : MACHINES.has(item) ? 'before' : 'bad');
       }}
       onDragLeave={(e) => {
         if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDrop('');
       }}
       onDrop={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         setDrop('');
+        const moving = e.dataTransfer?.getData(MACHINE_TYPE);
+        if (moving) {
+          store.dispatch({ t: 'move', uid: Number(moving), before: m.uid });
+          return;
+        }
         const item = dropped(e);
         if (!item) return;
+        if (!slotFor(m, item) && MACHINES.has(item)) {
+          store.dispatch({ t: 'place', item, before: m.uid });
+          return;
+        }
         // Shift while dropping = half the stack (at least 1).
         if (e.shiftKey) store.dispatch({ t: 'load', uid: m.uid, item, n: Math.max(1, Math.floor((state.inv[item] ?? 0) / 2)) });
         else loadAll(item);
       }}
     >
       <header class="machine-head">
+        <span
+          class="grip"
+          draggable
+          role="img"
+          aria-label={`Drag to move the ${getItem(m.item).name}`}
+          title="Drag to move this machine"
+          onDragStart={(e) => {
+            e.dataTransfer?.setData(MACHINE_TYPE, String(m.uid));
+            if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+            (e.currentTarget.closest('.machine') as HTMLElement | null)?.classList.add('moving');
+          }}
+          onDragEnd={(e) => (e.currentTarget.closest('.machine') as HTMLElement | null)?.classList.remove('moving')}
+        >
+          ⠿
+        </span>
         <Icon item={m.item} size={26} />
         <span class="machine-name">{getItem(m.item).name}</span>
-        {def.kind !== 'storage' && def.kind !== 'logistics' && <span class={`status ${tone}`}>{label}</span>}
+        {!QUIET.has(def.kind) && <span class={`status ${tone}`}>{label}</span>}
         <button class="x" title="Pick up (returns items to storage)" onClick={() => store.dispatch({ t: 'pickup', uid: m.uid })}>
           ✕
         </button>
@@ -193,6 +273,7 @@ function MachineCard({ store, state, m, focus }: { store: GameStore; state: Game
       {def.kind === 'defense' && <DefenseBody state={state} m={m} />}
       {def.kind === 'storage' && <p class="small">Stores {fmt(def.capacity ?? 0)} J for the grid.</p>}
       {def.kind === 'logistics' && <p class="small">Auto-feed is on for the base: machines pull their inputs from storage.</p>}
+      {def.kind === 'enchanter' && <EnchanterBody store={store} state={state} m={m} />}
 
       {options.length > 0 && (
         <div class="load-row">
@@ -491,7 +572,7 @@ function InfuseRow({ store, state, m }: { store: GameStore; state: GameState; m:
 
 /** A strip under the machine's name: moving green while it works, red or grey when it has stopped. */
 function ActivityBar({ m, def }: { m: MachineInstance; def: MachineDef }) {
-  if (def.kind === 'storage' || def.kind === 'logistics') return null;
+  if (QUIET.has(def.kind)) return null;
   const [label, tone] = STATUS[m.status];
   const on = m.status === 'running' || m.status === 'charging' || m.status === 'ready';
   let frac = 1;
@@ -510,6 +591,94 @@ function ActivityBar({ m, def }: { m: MachineInstance; def: MachineDef }) {
       title={on ? `${label} · ${pct}%` : `Stopped: ${label}`}
     >
       <div class="activity-fill" style={{ width: on ? `${Math.max(pct, 4)}%` : '100%' }} />
+    </div>
+  );
+}
+
+/** The Enchanting Table: bookshelves around it, your level, and three offers for a piece of your gear. */
+function EnchanterBody({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
+  const shelves = shelvesAt(state, m.uid);
+  const level = levelInfo(state.player.xp).level;
+  const gear: Array<{ target: EnchantTarget; slot: ToolSlot }> = [
+    ...Object.entries(state.equipped).map(([k, slot]) => ({ target: { kind: 'tool', slot: k } as EnchantTarget, slot: slot! })),
+    ...ARMOR_SLOTS.filter((k) => state.armor[k]).map((k) => ({ target: { kind: 'armor', slot: k } as EnchantTarget, slot: state.armor[k]! })),
+  ].filter((g) => g.slot && (getItem(g.slot.item).enchantability ?? 0) > 0);
+  const [pick, setPick] = useState(0);
+  const chosen = gear[Math.min(pick, gear.length - 1)];
+  const offers = chosen ? enchantOffers(state, chosen.slot.item, shelves) : [];
+  const done = chosen && chosen.slot.ench && Object.keys(chosen.slot.ench).length > 0;
+  const haveShelves = state.inv['bookshelf'] ?? 0;
+  return (
+    <div class="enchanter">
+      <div class="shelves">
+        <span class="small">
+          📚 Bookshelves <b>{shelves}</b>/{MAX_SHELVES}
+        </span>
+        {shelves < MAX_SHELVES && haveShelves > 0 && (
+          <button class="btn tiny" onClick={() => store.dispatch({ t: 'load', uid: m.uid, item: 'bookshelf', n: MAX_SHELVES - shelves })}>
+            + add {Math.min(haveShelves, MAX_SHELVES - shelves)}
+          </button>
+        )}
+        {shelves > 0 && (
+          <button class="btn tiny ghost" title="Take the bookshelves back" onClick={() => store.dispatch({ t: 'unload', uid: m.uid, slot: 'input' })}>
+            take back
+          </button>
+        )}
+        <span class="muted tiny">{shelves < MAX_SHELVES ? 'more shelves, higher levels (30 at 15)' : 'full power'}</span>
+      </div>
+      <div class="small">
+        Your level: <b class="xp-level">{level}</b>
+      </div>
+      {gear.length === 0 ? (
+        <p class="muted small">Equip a tool, weapon or armor to enchant it.</p>
+      ) : (
+        <>
+          <div class="ench-gear" role="radiogroup" aria-label="Item to enchant">
+            {gear.map((g, i) => (
+              <button
+                key={`${g.target.kind}:${g.target.slot}`}
+                role="radio"
+                aria-checked={g === chosen}
+                class={`slot small ${g === chosen ? 'active' : ''} ${g.slot.ench && Object.keys(g.slot.ench).length ? 'enchanted' : ''}`}
+                title={getItem(g.slot.item).name}
+                onClick={() => setPick(i)}
+              >
+                <Icon item={g.slot.item} size={22} title="" />
+              </button>
+            ))}
+          </div>
+          {chosen && done ? (
+            <p class="small">
+              {getItem(chosen.slot.item).name}:{' '}
+              {Object.entries(chosen.slot.ench!).map(([id, l]) => (
+                <span key={id} class="ench-tag">
+                  {enchantLabel(id, l)}
+                </span>
+              ))}
+            </p>
+          ) : (
+            <div class="offers">
+              {offers.map((o, i) => {
+                const names = Object.entries(o.ench) as Array<[string, number]>;
+                const first = names[0];
+                const can = level >= o.cost && names.length > 0;
+                return (
+                  <button
+                    key={i}
+                    class="offer"
+                    disabled={!can}
+                    title={names.length ? `${names.length > 1 ? 'And more…' : ''} Costs ${o.cost} levels` : 'Nothing at this level'}
+                    onClick={() => chosen && store.dispatch({ t: 'enchant', uid: m.uid, target: chosen.target, option: i })}
+                  >
+                    <span class="offer-name">{first ? `${enchantLabel(first[0], first[1])}${names.length > 1 ? ' …' : ''}` : '—'}</span>
+                    <span class={`offer-cost ${level >= o.cost ? '' : 'short'}`}>{o.cost}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -20,6 +20,7 @@ const defs: MachineDef[] = [
   { item: 'elite_energy_cube', kind: 'storage', capacity: 32_000_000, slots: 0, ticksPerOp: 0, usage: 0, tierName: 'Elite', source: 'mekanism' },
   { item: 'ultimate_energy_cube', kind: 'storage', capacity: 128_000_000, slots: 0, ticksPerOp: 0, usage: 0, tierName: 'Ultimate', source: 'mekanism' },
   { item: 'logistical_sorter', kind: 'logistics', slots: 0, ticksPerOp: 0, usage: 0, source: 'mekanism' },
+  { item: 'enchanting_table', kind: 'enchanter', slots: 0, ticksPerOp: 0, usage: 0, source: 'vanilla' },
   // Defenses. ICBM radar range 500 and EMP Tower radius 150 come from config/ICBM.cfg;
   // power draws are estimates. capacity = EMP charge (J) or fortron storage.
   { item: 'radar_station', kind: 'defense', defense: 'radar', slots: 0, ticksPerOp: 0, usage: 100, source: 'assumed' },

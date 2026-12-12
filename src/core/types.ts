@@ -24,9 +24,20 @@ export type ItemCategory =
   | 'defense'
   | 'block'
   | 'food'
+  | 'armor'
   | 'structure';
 
-export type ToolKind = 'pickaxe' | 'axe' | 'sword' | 'rod' | 'paxel' | 'hammer' | 'igniter';
+export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'sword' | 'rod' | 'paxel' | 'hammer' | 'igniter';
+
+export type ArmorSlot = 'head' | 'chest' | 'legs' | 'feet';
+
+/** Gear that runs on energy instead of wearing out. Recharges from the base's power. */
+export interface Powered {
+  /** Joules it holds. */
+  capacity: number;
+  /** Joules per use (one block, one hit). */
+  perUse: number;
+}
 
 export interface ToolStats {
   kind: ToolKind;
@@ -46,6 +57,12 @@ export interface ItemDef {
   /** Optional second colour (ore specks, stripes). */
   accent?: string;
   tool?: ToolStats;
+  armor?: { slot: ArmorSlot; points: number; durability: number };
+  /** Hunger points restored and saturation (×10) when eaten. */
+  food?: { hunger: number; saturation: number };
+  /** How well it takes enchantments (vanilla/Mekanism enchantability). */
+  enchantability?: number;
+  powered?: Powered;
   /** Fuel value in ticks when burned in a furnace or heat generator. */
   burnTicks?: number;
   /** Infusion value for the Metallurgic Infuser. */
@@ -96,7 +113,7 @@ export interface MachineRecipe {
 
 export interface MachineDef {
   item: ItemId;
-  kind: 'processor' | 'generator' | 'storage' | 'logistics' | 'defense';
+  kind: 'processor' | 'generator' | 'storage' | 'logistics' | 'defense' | 'enchanter';
   /** What a defense block does. */
   defense?: DefenseKind;
   process?: ProcessKind;
@@ -145,6 +162,12 @@ export interface GatherTarget {
   drops: Drop[];
   /** Consumes this item when gathered (e.g. an empty bucket for lava). */
   consumes?: Stack;
+  /** A mob that fights back: half-hearts per hit and the chance per mille it lands one per swing. */
+  hostile?: { damage: number; chance: number };
+  /** Experience for finishing it. */
+  xp?: number;
+  /** Fortune multiplies its drops. */
+  fortune?: boolean;
 }
 
 export interface GatherZone {
@@ -152,6 +175,9 @@ export interface GatherZone {
   name: string;
   /** Minimum tool tier to enter the zone. */
   minTier: number;
+  /** An item that must be in storage to go there (kept, not used up). */
+  needs?: ItemId;
+  needsHint?: string;
   targets: GatherTarget[];
 }
 

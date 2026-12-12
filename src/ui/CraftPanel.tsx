@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { Fragment } from 'preact';
+import { itemInfo } from './info';
 import { GOALS } from '../data/goals';
 import { getItem, ITEMS } from '../data/items';
 import { CRAFT_RECIPES, MACHINE_RECIPES } from '../data/recipes';
@@ -374,7 +376,7 @@ export function RecipeGrid({ recipe, animate = false, onPick }: { recipe: CraftR
   );
 }
 
-const CAT_RANK: Record<string, number> = { launcher: 0, missile: 1, explosive: 2, defense: 3, machine: 4, generator: 5, storage: 6, tool: 7, component: 8 };
+const CAT_RANK: Record<string, number> = { launcher: 0, missile: 1, explosive: 2, defense: 3, machine: 4, generator: 5, storage: 6, tool: 7, armor: 7, component: 8 };
 function rank(r: CraftRecipe): number {
   return CAT_RANK[getItem(r.out.item).category] ?? 20;
 }
@@ -397,12 +399,13 @@ interface BookTab {
 }
 
 const cat = (e: BookEntry) => getItem(e.out).category;
+const GEAR = new Set(['tool', 'armor']);
 const src = (e: BookEntry) => getItem(e.out).source;
 
 const SPECIFIC_TABS: BookTab[] = [
-  { id: 'vanilla', label: 'Vanilla', test: (e) => e.kind === 'craft' && src(e) === 'vanilla' && cat(e) !== 'tool' },
-  { id: 'tools', label: 'Tools', test: (e) => cat(e) === 'tool' },
-  { id: 'mekanism', label: 'Mekanism', test: (e) => e.kind === 'craft' && src(e) === 'mekanism' },
+  { id: 'vanilla', label: 'Vanilla', test: (e) => e.kind === 'craft' && src(e) === 'vanilla' && !GEAR.has(cat(e)) },
+  { id: 'tools', label: 'Tools & armor', test: (e) => GEAR.has(cat(e)) },
+  { id: 'mekanism', label: 'Mekanism', test: (e) => e.kind === 'craft' && src(e) === 'mekanism' && !GEAR.has(cat(e)) },
   { id: 'processing', label: 'Machine processing', test: (e) => e.kind === 'proc' },
   { id: 'missiles', label: 'Missiles & explosives', test: (e) => cat(e) === 'missile' || cat(e) === 'explosive' },
   { id: 'defense', label: 'Launchers & defense', test: (e) => e.kind === 'craft' && (cat(e) === 'launcher' || cat(e) === 'defense' || e.out === 'radar_gun' || src(e) === 'mffs') },
@@ -668,6 +671,9 @@ function ItemDetail({
   const procs = PROCESSES_FOR.get(id) ?? [];
   const sources = sourcesFor(id);
   const usedIn = [...new Set(ENTRIES.filter((e) => e.inputs.includes(id)).map((e) => e.out))];
+  const [showInfo, setShowInfo] = useState(infoOpen);
+  const info = itemInfo(id);
+  const hasInfo = info.rows.length > 0 || !!info.about;
   return (
     <div class="book-item">
       {backTo && (
@@ -684,11 +690,38 @@ function ItemDetail({
             {item.tool ? ` · ${item.tool.durability} uses, power ${item.tool.power}` : ''} · have {fmt(state.inv[item.id] ?? 0)}
           </div>
         </div>
+        {hasInfo && (
+          <button
+            class={`info-btn ${showInfo ? 'active' : ''}`}
+            title={showInfo ? 'Hide details' : 'What it does: stats and notes'}
+            aria-expanded={showInfo}
+            onClick={() => {
+              infoOpen = !showInfo;
+              setShowInfo(!showInfo);
+            }}
+          >
+            ⓘ
+          </button>
+        )}
         <button class="x" title="Close" aria-label="Close details" onClick={() => onSelect(null)}>
           ✕
         </button>
       </div>
-      {item.description && <p class="small">{item.description}</p>}
+      {showInfo && hasInfo && (
+        <div class="info-box">
+          {info.about && <p class="small">{info.about}</p>}
+          {info.rows.length > 0 && (
+            <dl class="info-rows">
+              {info.rows.map((r) => (
+                <Fragment key={r.label}>
+                  <dt>{r.label}</dt>
+                  <dd class={r.tone ? `tone-${r.tone}` : ''}>{r.value}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          )}
+        </div>
+      )}
       {makes.map((r) => {
         const check = checkCraft(state, r);
         return (
@@ -703,6 +736,23 @@ function ItemDetail({
                 Craft
               </button>
               {!check.max && <span class="need small">{check.blocker}</span>}
+              {!check.max &&
+                check.missing.map((m) => {
+                  const sub = craftableNow(state, m.item);
+                  if (!sub) return null;
+                  const times = Math.min(sub.max, Math.ceil(m.n / sub.recipe.out.n));
+                  return (
+                    <button
+                      key={m.item}
+                      class="btn tiny craft-part"
+                      title={`Craft ${times > 1 ? `${times}× ` : ''}${getItem(m.item).name} from what you have`}
+                      onClick={() => store.dispatch({ t: 'craft', recipe: sub.recipe.id, times })}
+                    >
+                      ⚒ Craft {getItem(m.item).name}
+                      {m.n > 1 ? ` ×${Math.min(m.n, times * sub.recipe.out.n)}` : ''}
+                    </button>
+                  );
+                })}
               <button
                 class="btn tiny"
                 title="Lay this recipe out on the workbench"
@@ -763,24 +813,19 @@ function ItemDetail({
           </button>
         </div>
       )}
-      {(state.inv[id] ?? 0) > 0 && <TrashButtons store={store} id={id} have={state.inv[id]!} />}
     </div>
   );
 }
 
-function TrashButtons({ store, id, have }: { store: GameStore; id: string; have: number }) {
-  const amounts = [1, 10, 64].filter((n) => n < have);
-  return (
-    <div class="trash-row">
-      <span class="muted small">🗑 Throw away:</span>
-      {amounts.map((n) => (
-        <button key={n} class="btn tiny" onClick={() => store.dispatch({ t: 'trash', item: id, n })}>
-          {n}
-        </button>
-      ))}
-      <button class="btn tiny danger" onClick={() => store.dispatch({ t: 'trash', item: id, n: have })}>
-        All {fmt(have)}
-      </button>
-    </div>
-  );
+
+/** Whether the ⓘ details are open; remembered while you move between items. */
+let infoOpen = true;
+
+/** The first recipe for an item you could craft right now, if any. */
+function craftableNow(state: GameState, item: string): { recipe: CraftRecipe; max: number } | null {
+  for (const r of RECIPES_FOR.get(item) ?? []) {
+    const c = checkCraft(state, r);
+    if (c.max > 0) return { recipe: r, max: c.max };
+  }
+  return null;
 }

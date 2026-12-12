@@ -3,19 +3,28 @@
 // verified from an action log.
 import { craft } from './crafting';
 import type { GameEvent } from './events';
-import { click, equip, setZone } from './gather';
+import { click, equip, setZone, unequip } from './gather';
+import { ITEMS } from '../data/items';
+import { eat, enchant, setFood, stepSurvival, takeOffArmor, wearArmor, type EnchantTarget } from './survival';
 import { trash, undoTrash } from './inventory';
 import { armSilo, assembleLauncher, disarmSilo, dismantleLauncher } from './launchers';
-import { installUpgrade, loadMachine, pickUpMachine, placeMachine, refreshUnlocks, setAutoFeed, stepMachines, unloadMachine } from './machines';
+import { installUpgrade, loadMachine, moveMachine, pickUpMachine, placeMachine, refreshUnlocks, setAutoFeed, stepMachines, unloadMachine } from './machines';
 import type { GameState } from './state';
-import type { ContextId, ItemId } from './types';
+import type { ArmorSlot, ContextId, ItemId, ToolKind } from './types';
 
 export type Action =
   | { t: 'click'; ctx: ContextId }
   | { t: 'zone'; ctx: ContextId; zone: string }
   | { t: 'equip'; item: ItemId }
+  | { t: 'unequip'; gear: 'tool'; slot: ToolKind }
+  | { t: 'unequip'; gear: 'armor'; slot: ArmorSlot }
+  | { t: 'eat'; item: ItemId }
+  /** Pick the food eaten automatically when hungry (null for none). */
+  | { t: 'food'; item: ItemId | null }
+  | { t: 'enchant'; uid: number; target: EnchantTarget; option: number }
   | { t: 'craft'; recipe: string; times: number }
-  | { t: 'place'; item: ItemId }
+  | { t: 'place'; item: ItemId; before?: number | null }
+  | { t: 'move'; uid: number; before: number | null }
   | { t: 'pickup'; uid: number }
   | { t: 'load'; uid: number; item: ItemId; n: number; slot?: 'input' | 'fuel' | 'infuse' }
   | { t: 'unload'; uid: number; slot: 'input' | 'fuel' | 'infuse' }
@@ -40,13 +49,31 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
       setZone(state, a.ctx, a.zone, events);
       break;
     case 'equip':
-      equip(state, a.item, events);
+      if (ITEMS.get(a.item)?.armor) wearArmor(state, a.item, events);
+      else equip(state, a.item, events);
+      break;
+    case 'unequip':
+      if (a.gear === 'armor') takeOffArmor(state, a.slot);
+      else unequip(state, a.slot);
+      break;
+    case 'eat':
+      if (state.player.food >= 20) events.push({ type: 'error', message: "You're full" });
+      else eat(state, a.item, events);
+      break;
+    case 'food':
+      setFood(state, a.item, events);
+      break;
+    case 'enchant':
+      enchant(state, a.uid, a.target, a.option, events);
       break;
     case 'craft':
       craft(state, a.recipe, a.times, events);
       break;
     case 'place':
-      placeMachine(state, a.item, events);
+      placeMachine(state, a.item, events, a.before ?? null);
+      break;
+    case 'move':
+      moveMachine(state, a.uid, a.before);
       break;
     case 'pickup':
       pickUpMachine(state, a.uid, events);
@@ -93,6 +120,7 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
 export function step(state: GameState): GameEvent[] {
   const events: GameEvent[] = [];
   stepMachines(state, events);
+  stepSurvival(state, events);
   for (const s of state.silos) if (s.cooldown > 0) s.cooldown--;
   const fx = state.effects;
   if (fx.sick > 0) fx.sick--;

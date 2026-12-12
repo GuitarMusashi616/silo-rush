@@ -6,7 +6,7 @@ import { BALANCE } from '../data/balance';
 import type { GameEvent } from '../core/events';
 import type { Action } from '../core/game';
 import { createMatch, matchApply, matchStep, type Match, type MatchOptions } from '../core/match';
-import type { GameState } from '../core/state';
+import { upgradeState, type GameState } from '../core/state';
 
 const SAVE_KEY = 'silo-rush-save-v2';
 const OPTS_KEY = 'silo-rush-options';
@@ -117,6 +117,7 @@ export class GameStore {
       if (s.version !== 2 || !Array.isArray(s.players)) return null;
       // The stone pickaxe goal became the wooden pickaxe goal: anyone past it is past this too.
       for (const p of s.players) {
+        upgradeState(p);
         const old = p.splits['stone_pick'];
         if (old !== undefined && p.splits['wood_pick'] === undefined) p.splits['wood_pick'] = old;
       }

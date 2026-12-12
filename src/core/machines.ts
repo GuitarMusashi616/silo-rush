@@ -1,3 +1,4 @@
+import { MAX_SHELVES } from '../data/enchants';
 // Machine and power-grid simulation, one tick at a time (20 ticks per second).
 import { BALANCE } from '../data/balance';
 import { COMBAT } from '../data/combat';
@@ -9,7 +10,7 @@ import { add, take } from './inventory';
 import type { GameState, MachineInstance } from './state';
 import type { InfuseType, ItemId, MachineDef, MachineRecipe, Stack } from './types';
 
-export function placeMachine(state: GameState, item: ItemId, events: GameEvent[]): MachineInstance | null {
+export function placeMachine(state: GameState, item: ItemId, events: GameEvent[], before: number | null = null): MachineInstance | null {
   const def = getMachine(item);
   if (!def) {
     events.push({ type: 'error', message: `${getItem(item).name} is not a machine` });
@@ -33,7 +34,9 @@ export function placeMachine(state: GameState, item: ItemId, events: GameEvent[]
     charge: 0,
     made: 0,
   };
-  state.machines.push(m);
+  const at = before === null ? -1 : state.machines.findIndex((x) => x.uid === before);
+  if (at >= 0) state.machines.splice(at, 0, m);
+  else state.machines.push(m);
   events.push({ type: 'placed', uid: m.uid, item });
   refreshUnlocks(state, events);
   return m;
@@ -46,6 +49,7 @@ export function pickUpMachine(state: GameState, uid: number, events: GameEvent[]
   if (m.input) add(state, m.input.item, m.input.n);
   if (m.fuel) add(state, m.fuel.item, m.fuel.n);
   cancelSlots(state, m);
+  if (m.infuse) unloadMachine(state, uid, 'infuse', []);
   if (m.speed) add(state, 'speed_upgrade', m.speed);
   if (m.energy) add(state, 'energy_upgrade', m.energy);
   add(state, m.item, 1);
@@ -74,6 +78,8 @@ export function slotFor(m: MachineInstance, item: ItemId): 'input' | 'fuel' | 'i
   const def = getMachine(m.item)!;
   const it = ITEMS.get(item);
   if (!it) return null;
+  // An Enchanting Table "holds" the bookshelves set around it.
+  if (def.kind === 'enchanter') return item === 'bookshelf' ? 'input' : null;
   if (def.kind === 'generator') {
     if (def.genKind === 'burn' && it.burnTicks) return 'fuel';
     if (def.genKind === 'bio' && item === 'bio_fuel') return 'fuel';
@@ -86,6 +92,7 @@ export function slotFor(m: MachineInstance, item: ItemId): 'input' | 'fuel' | 'i
 }
 
 function queueCap(def: MachineDef): number {
+  if (def.kind === 'enchanter') return MAX_SHELVES;
   return BALANCE.queuePerSlot * Math.max(1, def.slots);
 }
 
@@ -490,4 +497,14 @@ export function infuseSources(type: string): Array<{ item: ItemId; amount: numbe
   const list: Array<{ item: ItemId; amount: number }> = [];
   for (const it of ITEMS.values()) if (it.infuse?.type === type) list.push({ item: it.id, amount: it.infuse.amount });
   return list.sort((a, b) => a.amount - b.amount);
+}
+
+/** Reorder the base: move a machine in front of another (or to the end). Layout only. */
+export function moveMachine(state: GameState, uid: number, before: number | null): void {
+  const from = state.machines.findIndex((m) => m.uid === uid);
+  if (from < 0 || uid === before) return;
+  const [m] = state.machines.splice(from, 1);
+  const to = before === null ? -1 : state.machines.findIndex((x) => x.uid === before);
+  if (to >= 0) state.machines.splice(to, 0, m!);
+  else state.machines.push(m!);
 }

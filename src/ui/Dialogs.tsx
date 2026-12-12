@@ -12,6 +12,26 @@ function Modal({ children, onClose, label }: { children: preact.ComponentChildre
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  // Keys still held from the game (Space was clicking) must not press a button
+  // the moment the dialog opens: ignore Space and Enter until they are released
+  // and pressed again, and for at least a second.
+  useEffect(() => {
+    const opened = performance.now();
+    let fresh = false;
+    const guard = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.key !== 'Enter') return;
+      if (e.type === 'keydown' && !e.repeat && performance.now() - opened > 1000) fresh = true;
+      // preventDefault only: the game's own key handlers still need the keyup.
+      if (!fresh) e.preventDefault();
+      if (e.type === 'keyup') fresh = false;
+    };
+    window.addEventListener('keydown', guard, true);
+    window.addEventListener('keyup', guard, true);
+    return () => {
+      window.removeEventListener('keydown', guard, true);
+      window.removeEventListener('keyup', guard, true);
+    };
+  }, []);
   return (
     <div class="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
       <div class="modal" role="dialog" aria-modal="true" aria-label={label} ref={ref}>

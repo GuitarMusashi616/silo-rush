@@ -1,10 +1,30 @@
 import { COMBAT } from '../data/combat';
-import type { ContextId, InfuseType, ItemId, Stack, ToolKind } from './types';
+import { SURVIVAL } from '../data/survival';
+import type { ArmorSlot, ContextId, InfuseType, ItemId, Stack, ToolKind } from './types';
 
 export interface ToolSlot {
   item: ItemId;
-  /** Durability used so far. */
+  /** Durability used so far (for powered gear: uses drained from its charge). */
   damage: number;
+  /** Enchantments and their levels. */
+  ench?: Record<string, number>;
+}
+
+export interface Player {
+  hp: number;
+  food: number;
+  /** Saturation ×10: burned before food. */
+  saturation: number;
+  /** Exhaustion in thousandths; every 4000 costs a saturation or food point. */
+  exhaustion: number;
+  /** Total experience points. */
+  xp: number;
+  /** Ticks since the last heal or starvation hit. */
+  timer: number;
+  /** Ticks until respawn; 0 when alive. */
+  dead: number;
+  /** The food eaten automatically when hungry. */
+  eat: ItemId | null;
 }
 
 export interface GatherProgress {
@@ -77,6 +97,12 @@ export interface GameState {
   /** Durability used on the top instance of crafting tools held in inventory (hammer, flint and steel). */
   wear: Record<ItemId, number>;
   equipped: Partial<Record<ToolKind, ToolSlot>>;
+  armor: Partial<Record<ArmorSlot, ToolSlot>>;
+  player: Player;
+  /** Enchantments of gear put back in storage, keyed like `wear` ("equipped:<item>"). */
+  enchStash: Record<string, Record<string, number>>;
+  /** Picks the Enchanting Table's offers; changes after each enchant (like vanilla 1.8's seed). */
+  enchantSeed: number;
   gather: Record<ContextId, GatherProgress>;
   machines: MachineInstance[];
   nextUid: number;
@@ -106,6 +132,10 @@ export function createState(seed: number): GameState {
     inv: {},
     wear: {},
     equipped: {},
+    armor: {},
+    player: newPlayer(),
+    enchStash: {},
+    enchantSeed: (s * 2654435761) >>> 0,
     gather: {
       mining: { zone: 'surface', target: null, progress: 0 },
       woodcutting: { zone: 'forest', target: null, progress: 0 },
@@ -125,6 +155,19 @@ export function createState(seed: number): GameState {
     shield: { fortron: 0, capacity: 0, up: false },
     combat: { fired: 0, hits: 0, intercepted: 0, damageDealt: 0 },
   };
+}
+
+export function newPlayer(): Player {
+  return { hp: SURVIVAL.maxHp, food: SURVIVAL.maxFood, saturation: SURVIVAL.startSaturation, exhaustion: 0, xp: 0, timer: 0, dead: 0, eat: null };
+}
+
+/** Fill in fields added since a save was written, so old saves keep working. */
+export function upgradeState(s: GameState): GameState {
+  s.armor ??= {};
+  s.player ??= newPlayer();
+  s.enchStash ??= {};
+  s.enchantSeed ??= (s.seed * 2654435761) >>> 0;
+  return s;
 }
 
 export function count(state: GameState, item: ItemId): number {

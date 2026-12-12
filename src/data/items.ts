@@ -1,6 +1,6 @@
 // Item registry. Names follow the source mods (vanilla, Mekanism, ICBM Classic,
 // VoltzEngine, Atomic Science); the game itself uses its own original art.
-import type { ItemCategory, ItemDef, Source, ToolStats } from '../core/types';
+import type { ArmorSlot, ItemCategory, ItemDef, Source, ToolStats } from '../core/types';
 
 const defs: ItemDef[] = [];
 
@@ -30,7 +30,7 @@ item('log', 'Log', 'raw', '#6b5030', 'vanilla', { burnTicks: 300, accent: '#a884
 item('planks', 'Planks', 'block', '#b08a55', 'vanilla', { burnTicks: 300 });
 item('stick', 'Stick', 'component', '#8a6a3a', 'vanilla', { burnTicks: 100 });
 item('sapling', 'Sapling', 'raw', '#4f8f2f', 'vanilla', { burnTicks: 100 });
-item('apple', 'Apple', 'food', '#d23a2a', 'vanilla');
+item('apple', 'Apple', 'food', '#d23a2a', 'vanilla', { food: { hunger: 4, saturation: 24 } });
 item('seeds', 'Seeds', 'raw', '#6fae3a', 'vanilla');
 item('wheat', 'Wheat', 'raw', '#d8c25a', 'vanilla');
 item('sugar_cane', 'Sugar Cane', 'raw', '#8fd06a', 'vanilla');
@@ -42,14 +42,28 @@ item('leather', 'Leather', 'raw', '#9a5b30', 'vanilla');
 item('feather', 'Feather', 'raw', '#f0f0f0', 'vanilla');
 item('string', 'String', 'raw', '#e8e8e8', 'vanilla');
 item('bone', 'Bone', 'raw', '#e6e2cf', 'vanilla');
-item('rotten_flesh', 'Rotten Flesh', 'raw', '#8a5a3a', 'vanilla');
+item('rotten_flesh', 'Rotten Flesh', 'food', '#8a5a3a', 'vanilla', { food: { hunger: 4, saturation: 8 } });
 item('spider_eye', 'Spider Eye', 'raw', '#9a2238', 'vanilla');
 item('gunpowder', 'Gunpowder', 'raw', '#5a5a5a', 'vanilla');
 item('ender_pearl', 'Ender Pearl', 'raw', '#1f6f5f', 'vanilla');
-item('raw_beef', 'Raw Beef', 'food', '#c4473a', 'vanilla');
-item('steak', 'Steak', 'food', '#8a4a2a', 'vanilla');
-item('fish', 'Raw Fish', 'food', '#7aa0b8', 'vanilla');
-item('cooked_fish', 'Cooked Fish', 'food', '#c9a27a', 'vanilla');
+item('raw_beef', 'Raw Beef', 'food', '#c4473a', 'vanilla', { food: { hunger: 3, saturation: 18 } });
+item('steak', 'Steak', 'food', '#8a4a2a', 'vanilla', { food: { hunger: 8, saturation: 128 } });
+item('raw_chicken', 'Raw Chicken', 'food', '#f0c8b0', 'vanilla', { food: { hunger: 2, saturation: 12 } });
+item('cooked_chicken', 'Cooked Chicken', 'food', '#d8a060', 'vanilla', { food: { hunger: 6, saturation: 72 } });
+item('bread', 'Bread', 'food', '#c89a4a', 'vanilla', { food: { hunger: 5, saturation: 60 } });
+item('cactus', 'Cactus', 'raw', '#3a8a3a', 'vanilla', { accent: '#2a6a2a' });
+item('book', 'Book', 'component', '#8a3a2a', 'vanilla', { accent: '#f0e8d0' });
+item('bookshelf', 'Bookshelf', 'block', '#b08a55', 'vanilla', {
+  accent: '#8a3a2a',
+  description: 'Put up to 15 around an Enchanting Table for stronger enchantments.',
+});
+item('enchanting_table', 'Enchanting Table', 'machine', '#2a1a3a', 'vanilla', {
+  accent: '#c43a3a',
+  description: 'Spend experience levels to enchant your equipped tools and armor. Bookshelves raise the levels on offer (up to 30).',
+});
+item('compass', 'Compass', 'component', '#c8c8c8', 'vanilla', { accent: '#d83a3a', description: 'Keep one in storage to find the Desert.' });
+item('fish', 'Raw Fish', 'food', '#7aa0b8', 'vanilla', { food: { hunger: 2, saturation: 4 } });
+item('cooked_fish', 'Cooked Fish', 'food', '#c9a27a', 'vanilla', { food: { hunger: 5, saturation: 60 } });
 item('coal', 'Coal', 'raw', '#262626', 'vanilla', { burnTicks: 1600, infuse: { type: 'carbon', amount: 10 } });
 item('charcoal', 'Charcoal', 'raw', '#3b3024', 'vanilla', { burnTicks: 1600, infuse: { type: 'carbon', amount: 10 } });
 item('redstone', 'Redstone', 'dust', '#c41a1a', 'vanilla', { infuse: { type: 'redstone', amount: 10 } });
@@ -96,6 +110,9 @@ item('sulfur', 'Sulfur', 'dust', '#e8d83a', 'icbm');
 item('saltpeter', 'Saltpeter', 'dust', '#f0ece0', 'icbm');
 item('poison_powder', 'Poison Powder', 'dust', '#7ab83a', 'icbm');
 item('glowstone_dust', 'Glowstone Dust', 'dust', '#f6d26a', 'vanilla');
+item('glowstone_ingot', 'Glowstone Ingot', 'ingot', '#f6d26a', 'mekanism');
+item('refined_obsidian_dust', 'Refined Obsidian Dust', 'dust', '#5a3a8a', 'mekanism');
+item('refined_obsidian_ingot', 'Refined Obsidian Ingot', 'ingot', '#5a3a8a', 'mekanism');
 item('blaze_powder', 'Blaze Powder', 'dust', '#f0a020', 'vanilla');
 
 // ── Nether ──────────────────────────────────────────────────────────────────
@@ -136,34 +153,97 @@ item('clock', 'Clock', 'component', '#f5d63a', 'vanilla');
 item('arrow', 'Arrow', 'component', '#b0b0b0', 'vanilla');
 item('tnt', 'TNT', 'explosive', '#d8402a', 'vanilla', { accent: '#f0f0f0' });
 
-// ── Tools ───────────────────────────────────────────────────────────────────
-// Harvest tiers: -1 hand, 0 wood/gold, 1 stone, 2 iron, 3 diamond.
-// Mekanism durabilities come from config/Mekanism.cfg (tool-balance).
+// ── Tools and armor ─────────────────────────────────────────────────────────
+// One row per material. Mining power is the material's dig speed (efficiency),
+// so Mekanism's values come straight from config/Mekanism.cfg (tool-balance and
+// armor-balance); vanilla values are vanilla's. Harvest tiers: -1 hand, 0 wood/
+// gold, 1 stone, 2 iron, 3 diamond.
 const W = '#b08a55';
-tool('wooden_pickaxe', 'Wooden Pickaxe', W, 'vanilla', { kind: 'pickaxe', tier: 0, power: 2, durability: 59 });
-tool('stone_pickaxe', 'Stone Pickaxe', '#8f8f8f', 'vanilla', { kind: 'pickaxe', tier: 1, power: 4, durability: 131 });
-tool('iron_pickaxe', 'Iron Pickaxe', '#e0e0e0', 'vanilla', { kind: 'pickaxe', tier: 2, power: 6, durability: 250 });
-tool('gold_pickaxe', 'Golden Pickaxe', '#f5d63a', 'vanilla', { kind: 'pickaxe', tier: 0, power: 12, durability: 32 });
-tool('diamond_pickaxe', 'Diamond Pickaxe', '#5ee0d8', 'vanilla', { kind: 'pickaxe', tier: 3, power: 8, durability: 1561 });
-tool('lapis_pickaxe', 'Lapis Pickaxe', '#2346a8', 'mekanism', { kind: 'pickaxe', tier: 2, power: 5, durability: 200 });
-tool('osmium_pickaxe', 'Osmium Pickaxe', '#9ab5d6', 'mekanism', { kind: 'pickaxe', tier: 2, power: 7, durability: 500 });
-tool('bronze_pickaxe', 'Bronze Pickaxe', '#c48a3a', 'mekanism', { kind: 'pickaxe', tier: 2, power: 6, durability: 800 });
-tool('steel_pickaxe', 'Steel Pickaxe', '#8a8f96', 'mekanism', { kind: 'pickaxe', tier: 3, power: 8, durability: 850 });
-tool('steel_paxel', 'Steel Paxel', '#8a8f96', 'mekanism', { kind: 'paxel', tier: 3, power: 8, durability: 1250 });
+export interface Material {
+  prefix: string;
+  name: string;
+  color: string;
+  source: Source;
+  /** Item the tools and armor are made from. */
+  mat: string;
+  tier: number;
+  power: number;
+  durability: number;
+  /** Extra sword damage over a hand's 4 (vanilla weapon damage = 4 + this). */
+  damage: number;
+  enchantability: number;
+  /** Mekanism paxel (pickaxe + axe + shovel in one). */
+  paxel?: { tier: number; power: number; durability: number };
+  /** Armor: durability factor and protection for head, chest, legs, feet. */
+  armor?: { factor: number; points: [number, number, number, number] };
+  /** Which tools exist (some vanilla materials lack a sword etc.). */
+  tools?: ReadonlyArray<'pickaxe' | 'axe' | 'shovel' | 'sword'>;
+}
 
-tool('wooden_axe', 'Wooden Axe', W, 'vanilla', { kind: 'axe', tier: 0, power: 2, durability: 59 });
-tool('stone_axe', 'Stone Axe', '#8f8f8f', 'vanilla', { kind: 'axe', tier: 1, power: 4, durability: 131 });
-tool('iron_axe', 'Iron Axe', '#e0e0e0', 'vanilla', { kind: 'axe', tier: 2, power: 6, durability: 250 });
-tool('diamond_axe', 'Diamond Axe', '#5ee0d8', 'vanilla', { kind: 'axe', tier: 3, power: 8, durability: 1561 });
-tool('bronze_axe', 'Bronze Axe', '#c48a3a', 'mekanism', { kind: 'axe', tier: 2, power: 6, durability: 800 });
-tool('steel_axe', 'Steel Axe', '#8a8f96', 'mekanism', { kind: 'axe', tier: 3, power: 8, durability: 850 });
+export const MATERIALS: readonly Material[] = [
+  { prefix: 'wooden', name: 'Wooden', color: W, source: 'vanilla', mat: 'planks', tier: 0, power: 2, durability: 59, damage: 0, enchantability: 15 },
+  { prefix: 'stone', name: 'Stone', color: '#8f8f8f', source: 'vanilla', mat: 'cobblestone', tier: 1, power: 4, durability: 131, damage: 1, enchantability: 5 },
+  { prefix: 'leather', name: 'Leather', color: '#9a5b30', source: 'vanilla', mat: 'leather', tier: 0, power: 0, durability: 0, damage: 0, enchantability: 15, armor: { factor: 5, points: [1, 3, 2, 1] }, tools: [] },
+  { prefix: 'iron', name: 'Iron', color: '#e0e0e0', source: 'vanilla', mat: 'iron_ingot', tier: 2, power: 6, durability: 250, damage: 2, enchantability: 14, armor: { factor: 15, points: [2, 6, 5, 2] } },
+  { prefix: 'gold', name: 'Golden', color: '#f5d63a', source: 'vanilla', mat: 'gold_ingot', tier: 0, power: 12, durability: 32, damage: 0, enchantability: 22, armor: { factor: 7, points: [2, 5, 3, 1] } },
+  { prefix: 'diamond', name: 'Diamond', color: '#5ee0d8', source: 'vanilla', mat: 'diamond', tier: 3, power: 8, durability: 1561, damage: 3, enchantability: 10, armor: { factor: 33, points: [3, 8, 6, 3] } },
+  { prefix: 'lapis', name: 'Lapis', color: '#2346a8', source: 'mekanism', mat: 'lapis', tier: 2, power: 5, durability: 200, damage: 2, enchantability: 8, paxel: { tier: 2, power: 6, durability: 250 }, armor: { factor: 13, points: [2, 5, 6, 2] } },
+  { prefix: 'osmium', name: 'Osmium', color: '#9ab5d6', source: 'mekanism', mat: 'osmium_ingot', tier: 2, power: 10, durability: 500, damage: 4, enchantability: 12, paxel: { tier: 3, power: 12, durability: 700 }, armor: { factor: 30, points: [3, 5, 6, 3] } },
+  { prefix: 'bronze', name: 'Bronze', color: '#c48a3a', source: 'mekanism', mat: 'bronze_ingot', tier: 2, power: 14, durability: 800, damage: 6, enchantability: 10, paxel: { tier: 3, power: 16, durability: 1100 }, armor: { factor: 35, points: [3, 6, 5, 2] } },
+  { prefix: 'glowstone', name: 'Glowstone', color: '#f6d26a', source: 'mekanism', mat: 'glowstone_ingot', tier: 2, power: 14, durability: 300, damage: 5, enchantability: 18, paxel: { tier: 2, power: 18, durability: 450 }, armor: { factor: 18, points: [3, 7, 6, 3] } },
+  { prefix: 'steel', name: 'Steel', color: '#8a8f96', source: 'mekanism', mat: 'steel_ingot', tier: 3, power: 14, durability: 850, damage: 4, enchantability: 10, paxel: { tier: 3, power: 18, durability: 1250 }, armor: { factor: 40, points: [3, 7, 6, 3] } },
+  { prefix: 'obsidian', name: 'Refined Obsidian', color: '#5a3a8a', source: 'mekanism', mat: 'refined_obsidian_ingot', tier: 3, power: 20, durability: 2500, damage: 10, enchantability: 40, paxel: { tier: 3, power: 25, durability: 3000 }, armor: { factor: 50, points: [5, 12, 8, 5] } },
+];
 
-tool('wooden_sword', 'Wooden Sword', W, 'vanilla', { kind: 'sword', tier: 0, power: 4, durability: 59 });
-tool('stone_sword', 'Stone Sword', '#8f8f8f', 'vanilla', { kind: 'sword', tier: 1, power: 5, durability: 131 });
-tool('iron_sword', 'Iron Sword', '#e0e0e0', 'vanilla', { kind: 'sword', tier: 2, power: 6, durability: 250 });
-tool('diamond_sword', 'Diamond Sword', '#5ee0d8', 'vanilla', { kind: 'sword', tier: 3, power: 7, durability: 1561 });
-tool('bronze_sword', 'Bronze Sword', '#c48a3a', 'mekanism', { kind: 'sword', tier: 2, power: 6, durability: 800 });
-tool('steel_sword', 'Steel Sword', '#8a8f96', 'mekanism', { kind: 'sword', tier: 3, power: 7, durability: 850 });
+export const ARMOR_PIECES: ReadonlyArray<[slot: ArmorSlot, suffix: string, label: string, base: number]> = [
+  ['head', 'helmet', 'Helmet', 11],
+  ['chest', 'chestplate', 'Chestplate', 16],
+  ['legs', 'leggings', 'Leggings', 15],
+  ['feet', 'boots', 'Boots', 13],
+];
+
+for (const m of MATERIALS) {
+  const kinds = m.tools ?? (['pickaxe', 'axe', 'shovel', 'sword'] as const);
+  for (const kind of kinds) {
+    const label = kind === 'pickaxe' ? 'Pickaxe' : kind === 'axe' ? 'Axe' : kind === 'shovel' ? 'Shovel' : 'Sword';
+    // A sword's "power" is its damage per swing.
+    const power = kind === 'sword' ? 4 + m.damage : m.power;
+    tool(`${m.prefix}_${kind}`, `${m.name} ${label}`, m.color, m.source, { kind, tier: m.tier, power, durability: m.durability });
+    defs[defs.length - 1]!.enchantability = m.enchantability;
+  }
+  if (m.paxel) {
+    tool(`${m.prefix}_paxel`, `${m.name} Paxel`, m.color, m.source, { kind: 'paxel', ...m.paxel });
+    defs[defs.length - 1]!.enchantability = m.enchantability + 4;
+  }
+  if (m.armor) {
+    ARMOR_PIECES.forEach(([slot, suffix, label, base], i) => {
+      item(`${m.prefix}_${suffix}`, `${m.name} ${label}`, 'armor', m.color, m.source, {
+        armor: { slot, points: m.armor!.points[i]!, durability: base * m.armor!.factor },
+        enchantability: m.enchantability,
+      });
+    });
+  }
+}
+
+// Mekanism's powered gear: runs on joules from the base's grid instead of wearing out.
+tool('atomic_disassembler', 'Atomic Disassembler', '#3a4a5a', 'mekanism', { kind: 'paxel', tier: 3, power: 22, durability: 1000 }, '#3ad8f0');
+Object.assign(defs[defs.length - 1]!, {
+  powered: { capacity: 1_000_000, perUse: 1000 },
+  enchantability: 0,
+  description: 'Pickaxe, axe and shovel in one, and a fair weapon. Runs on power: it recharges from your base grid and never breaks.',
+});
+tool('electric_bow', 'Electric Bow', '#4a5a6a', 'mekanism', { kind: 'sword', tier: 2, power: 9, durability: 120 }, '#3ad8f0');
+Object.assign(defs[defs.length - 1]!, {
+  powered: { capacity: 120_000, perUse: 1000 },
+  enchantability: 1,
+  description: 'Shoots mobs from range: they hit back half as often. Recharges from your base grid.',
+});
+item('free_runners', 'Free Runners', 'armor', '#3a4a5a', 'mekanism', {
+  armor: { slot: 'feet', points: 2, durability: 160 },
+  powered: { capacity: 64_000, perUse: 400 },
+  accent: '#3ad8f0',
+  description: 'Powered boots: soak up blows while charged and recharge from your base grid.',
+});
 
 tool('fishing_rod', 'Fishing Rod', '#8a6a3a', 'vanilla', { kind: 'rod', tier: 0, power: 2, durability: 64 });
 tool('hammer', 'Hammer', '#8a8f96', 'voltz', { kind: 'hammer', tier: 0, power: 1, durability: 256 });

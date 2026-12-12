@@ -10,17 +10,14 @@ import type { GameState, Silo } from '../core/state';
 import { Bar, Icon, Panel } from './common';
 import { fmt, fmtTime } from './format';
 import type { GameStore } from './store';
+import { Explosion, GROUND, MissileSprite, pathXY, useExplosions, XL, XR } from './MissileArt';
 
-const XL = 46;
-const XR = 554;
-const GROUND = 92;
-
-function missileXY(m: Missile): { x: number; y: number; f: number } {
-  const f = m.pos / m.dist;
-  if (m.from === m.to) return { x: (m.from === 0 ? XL : XR) + 0, y: GROUND - 10 - 34 * Math.sin(Math.PI * f), f };
-  const x = m.from === 0 ? XL + f * (XR - XL) : XR - f * (XR - XL);
-  return { x, y: GROUND - 6 - 66 * Math.sin(Math.PI * f), f };
+function missileXY(m: Missile): { x: number; y: number } {
+  return pathXY(m, Math.min(1, m.pos / m.dist));
 }
+
+/** Last drawn spot of each missile, so a shot-down one explodes where it was. */
+const lastPos = new Map<number, { x: number; y: number }>();
 
 const eta = (m: Missile) => Math.ceil((m.dist - m.pos) / m.speed);
 
@@ -47,7 +44,7 @@ export function WarRoom({ store, state }: { store: GameStore; state: GameState }
         <BaseHp label="Your base" p={state} you />
         <BaseHp label={plan?.name ?? 'Rival'} p={rival} />
       </div>
-      <BattleMap match={match} state={state} />
+      <BattleMap store={store} match={match} state={state} />
       <Effects state={state} />
       {incoming.length > 0 && (
         <ul class="flights incoming" aria-label="Incoming missiles">
@@ -107,7 +104,9 @@ function BaseHp({ label, p, you = false }: { label: string; p: GameState; you?: 
   );
 }
 
-function BattleMap({ match, state }: { match: Match; state: GameState }) {
+function BattleMap({ store, match, state }: { store: GameStore; match: Match; state: GameState }) {
+  const booms = useExplosions(store, lastPos);
+  const now = performance.now();
   const span = XR - XL;
   const radar = hasRadar(state);
   const radarW = Math.min(span, (COMBAT.radarRange / match.distance) * span);
@@ -140,20 +139,10 @@ function BattleMap({ match, state }: { match: Match; state: GameState }) {
         {fmt(match.distance)} blocks
       </text>
       {missiles.map((m) => {
-        const { x, y } = missileXY(m);
-        const mine = m.from === 0;
-        return (
-          <g key={m.id}>
-            <circle cx={x} cy={y} r="7" fill={mine ? '#f0a020' : '#ff3a2a'} opacity="0.25" />
-            <circle cx={x} cy={y} r="3.2" fill={mine ? '#ffd27a' : '#ff6a5a'} />
-            {!mine && (
-              <text x={x} y={y - 9} text-anchor="middle" font-size="8" fill="#ff9a8a">
-                {Math.ceil(eta(m) / 20)}s
-              </text>
-            )}
-          </g>
-        );
+        lastPos.set(m.id, missileXY(m));
+        return <MissileSprite key={m.id} m={m} mine={m.from === 0} now={now} />;
       })}
+      {lastPos.size > 64 && pruneLastPos(missiles)}
       {match.interceptors
         .filter((i) => i.side === 0)
         .map((i) => {
@@ -161,8 +150,18 @@ function BattleMap({ match, state }: { match: Match; state: GameState }) {
           if (!t) return null;
           const { x, y } = missileXY(t);
           const f = 1 - i.eta / COMBAT.abmFlightTicks;
-          return <circle key={i.id} cx={XL + (x - XL) * f} cy={GROUND - 4 + (y - GROUND + 4) * f} r="2.5" fill="#5ac8ff" />;
+          const ax = XL + (x - XL) * f;
+          const ay = GROUND - 4 + (y - GROUND + 4) * f;
+          return (
+            <g key={i.id}>
+              <line x1={XL} y1={GROUND - 4} x2={ax} y2={ay} stroke="#5ac8ff" stroke-width="1" opacity="0.35" stroke-dasharray="2 3" />
+              <circle cx={ax} cy={ay} r="2.5" fill="#5ac8ff" />
+            </g>
+          );
         })}
+      {booms.map((b) => (
+        <Explosion key={b.id} b={b} now={now} />
+      ))}
     </svg>
   );
 }
@@ -328,4 +327,10 @@ function SiloCard({ store, state, match, s }: { store: GameStore; state: GameSta
       )}
     </article>
   );
+}
+
+function pruneLastPos(alive: readonly Missile[]): null {
+  const ids = new Set(alive.map((m) => m.id));
+  for (const id of [...lastPos.keys()].slice(0, -16)) if (!ids.has(id)) lastPos.delete(id);
+  return null;
 }
