@@ -4,17 +4,16 @@ import { getItem } from '../data/items';
 import { getMachine, MACHINES } from '../data/machines';
 import { MACHINE_RECIPE_BY_ID } from '../core/crafting';
 import { findRecipe, infuseSources, isDay, opTime, slotFor, slotUsage } from '../core/machines';
-import type { GameState, MachineInstance, ToolSlot } from '../core/state';
+import type { GameState, MachineInstance } from '../core/state';
 import type { MachineDef, MachineRecipe } from '../core/types';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
 import { Bar, Icon, infuseFrom, Panel } from './common';
-import { dragged, dropped, endDrag, startDrag } from './drag';
-import { ARMOR_SLOTS, enchantOffers, levelInfo, shelvesAt, type EnchantTarget } from '../core/survival';
-import { enchantLabel, MAX_SHELVES } from '../data/enchants';
+import { dragged, dropped, endDrag, MACHINE_TYPE, startDrag, startMove } from './drag';
+import { AnvilBody, EnchanterBody, GrindstoneBody } from './Tables';
 
-const MACHINE_TYPE = 'application/x-silo-machine';
 /** Blocks with no running status to show. */
-const QUIET = new Set<MachineDef['kind']>(['storage', 'logistics', 'enchanter']);
+const QUIET = new Set<MachineDef['kind']>(['storage', 'logistics', 'enchanter', 'anvil', 'grindstone']);
 import { fmt } from './format';
 import type { GameStore } from './store';
 
@@ -41,58 +40,92 @@ function loadScore(m: MachineInstance, def: MachineDef, id: string, focus: Set<s
   else score += 50; // cobblestone, sand, logs...: fine to smelt, not worth a button
   return score;
 }
-const SLOT_LABEL: Record<'input' | 'fuel' | 'infuse', string> = { input: 'Process', infuse: 'Infuse', fuel: 'Fuel' };
+type SlotName = 'input' | 'fuel' | 'infuse';
 
-/** Every item in storage that fits the machine, grouped by slot, with search. */
-function LoadPicker({
+/**
+ * A machine slot you click to fill: a menu of everything in storage that fits
+ * it (click a row: load all; ½: load half of what's left), plus taking out
+ * what's there. It closes as soon as you pick.
+ */
+function SlotMenu({
+  store,
+  state,
   m,
-  options,
-  onPick,
-  onOne,
-  onClose,
+  slot,
+  filled,
+  class: cls,
+  children,
 }: {
+  store: GameStore;
+  state: GameState;
   m: MachineInstance;
-  options: Array<[string, number]>;
-  onPick: (id: string) => void;
-  onOne: (id: string) => void;
-  onClose: () => void;
+  slot: SlotName;
+  filled: boolean;
+  class?: string;
+  children: ComponentChildren;
 }) {
-  const [q, setQ] = useState('');
-  const ref = useRef<HTMLDivElement>(null);
+  const def = getMachine(m.item)!;
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('input, button')?.focus();
-  }, []);
-  const s = q.trim().toLowerCase();
-  const list = s ? options.filter(([id]) => getItem(id).name.toLowerCase().includes(s)) : options;
-  const groups = (['input', 'infuse', 'fuel'] as const)
-    .map((slot) => [slot, list.filter(([id]) => slotFor(m, id) === slot)] as const)
-    .filter(([, items]) => items.length > 0);
+    if (!open) return;
+    const close = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  const options = Object.entries(state.inv)
+    .filter(([id, n]) => n > 0 && slotFor(m, id) === slot)
+    .sort((a, b) => loadScore(m, def, b[0], NO_FOCUS) - loadScore(m, def, a[0], NO_FOCUS) || getItem(a[0]).name.localeCompare(getItem(b[0]).name));
+  const all = slot === 'infuse' ? 64 : BALANCE.queuePerSlot * Math.max(1, def.slots);
+  const load = (item: string, n: number) => {
+    store.dispatch({ t: 'load', uid: m.uid, item, n, slot });
+    setOpen(false);
+  };
   return (
-    <div class="load-picker" ref={ref} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      {options.length > 8 && (
-        <input class="search" type="search" placeholder="Find an item…" value={q} onInput={(e) => setQ(e.currentTarget.value)} aria-label="Find an item to load" />
-      )}
-      {groups.map(([slot, items]) => (
-        <div key={slot} class="pick-group">
-          <div class="muted tiny">{SLOT_LABEL[slot]}</div>
-          {items.map(([id, n]) => (
+    <span class={`slot-menu ${cls ?? ''}`} ref={ref}>
+      <button class={`slot-btn ${open ? 'active' : ''}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {children}
+      </button>
+      {open && (
+        <div class="slot-pop" role="menu">
+          {options.map(([id, n]) => (
             <div key={id} class="pick-row">
-              <button class="pick" title={`Load as many ${getItem(id).name} as fit`} onClick={() => onPick(id)}>
-                <Icon item={id} size={18} />
+              <button class="pick" role="menuitem" onClick={() => load(id, all)}>
+                <Icon item={id} size={18} title="" />
                 <span class="pick-name">{getItem(id).name}</span>
                 <span class="muted tiny">{fmt(n)}</span>
               </button>
-              <button class="btn tiny one" title={`Load just 1 ${getItem(id).name}`} aria-label={`Load 1 ${getItem(id).name}`} onClick={() => onOne(id)}>
-                +1
+              <button class="btn tiny one" role="menuitem" aria-label={`Load half the ${getItem(id).name}`} onClick={() => load(id, Math.max(1, Math.floor(n / 2)))}>
+                ½
               </button>
             </div>
           ))}
+          {options.length === 0 && !filled && <p class="muted tiny">Nothing in storage fits.</p>}
+          {filled && (
+            <button
+              class="pick take-out"
+              role="menuitem"
+              onClick={() => {
+                store.dispatch({ t: 'unload', uid: m.uid, slot });
+                setOpen(false);
+              }}
+            >
+              ⏏ Take out
+            </button>
+          )}
         </div>
-      ))}
-      {groups.length === 0 && <p class="muted tiny">No match.</p>}
-    </div>
+      )}
+    </span>
   );
 }
+const NO_FOCUS = new Set<string>();
 
 const STATUS: Record<MachineInstance['status'], [string, string]> = {
   idle: ['Idle', 'idle'],
@@ -164,7 +197,7 @@ export function MachinesPanel({ store, state, focus }: { store: GameStore; state
           <p>No machines yet.</p>
           <p class="muted">
             Craft a <b>Furnace</b> (8 cobblestone, needs a Crafting Table) to start smelting. Later: Mekanism machines, generators and
-            energy cubes. Click a machine in Storage to place it, or drag it here.
+            energy cubes.
           </p>
         </div>
       ) : (
@@ -174,7 +207,6 @@ export function MachinesPanel({ store, state, focus }: { store: GameStore; state
           ))}
         </div>
       )}
-      {state.machines.length > 1 && <p class="muted tiny">Drag a machine by its ⠿ handle to rearrange the base.</p>}
       </div>
     </Panel>
   );
@@ -183,7 +215,6 @@ export function MachinesPanel({ store, state, focus }: { store: GameStore; state
 function MachineCard({ store, state, m, focus }: { store: GameStore; state: GameState; m: MachineInstance; focus: Set<string> }) {
   const def = getMachine(m.item)!;
   const [label, tone] = STATUS[m.status];
-  const [picking, setPicking] = useState(false);
   const [drop, setDrop] = useState<'' | 'ok' | 'half' | 'bad' | 'before'>('');
   // Everything in storage that fits this machine, most useful first. The order
   // never depends on stack sizes or what was loaded last, so buttons don't jump.
@@ -198,7 +229,6 @@ function MachineCard({ store, state, m, focus }: { store: GameStore; state: Game
   const quickInputs = useful.filter(([, , slot]) => slot === 'input').slice(0, burns ? 3 : 5);
   const quickExtra = useful.filter(([, , slot]) => slot !== 'input').slice(0, burns ? 2 : 0);
   const quick = [...quickInputs, ...quickExtra].map(([id, n]) => [id, n] as [string, number]);
-  const pickList = options.map(([id, n]) => [id, n] as [string, number]);
   const loadAll = (item: string) => store.dispatch({ t: 'load', uid: m.uid, item, n: BALANCE.queuePerSlot * Math.max(1, def.slots) });
   const loadOne = (item: string) => store.dispatch({ t: 'load', uid: m.uid, item, n: 1 });
 
@@ -251,8 +281,7 @@ function MachineCard({ store, state, m, focus }: { store: GameStore; state: Game
           aria-label={`Drag to move the ${getItem(m.item).name}`}
           title="Drag to move this machine"
           onDragStart={(e) => {
-            e.dataTransfer?.setData(MACHINE_TYPE, String(m.uid));
-            if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+            startMove(e, m.uid);
             (e.currentTarget.closest('.machine') as HTMLElement | null)?.classList.add('moving');
           }}
           onDragEnd={(e) => (e.currentTarget.closest('.machine') as HTMLElement | null)?.classList.remove('moving')}
@@ -274,15 +303,17 @@ function MachineCard({ store, state, m, focus }: { store: GameStore; state: Game
       {def.kind === 'storage' && <p class="small">Stores {fmt(def.capacity ?? 0)} J for the grid.</p>}
       {def.kind === 'logistics' && <p class="small">Auto-feed is on for the base: machines pull their inputs from storage.</p>}
       {def.kind === 'enchanter' && <EnchanterBody store={store} state={state} m={m} />}
+      {def.kind === 'anvil' && <AnvilBody store={store} state={state} />}
+      {def.kind === 'grindstone' && <GrindstoneBody store={store} state={state} />}
 
-      {options.length > 0 && (
+      {quick.length > 0 && (
         <div class="load-row">
           <span class="muted small">Load:</span>
           {quick.map(([id, n]) => (
             <button
               key={id}
               class="load-btn"
-              title={`${getItem(id).name} (${slotFor(m, id)}) · click: load a stack · right-click or Shift-click: load 1`}
+              title={`${getItem(id).name} (${slotFor(m, id)})`}
               onClick={(e) => ((e as MouseEvent).shiftKey ? loadOne(id) : loadAll(id))}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -293,30 +324,7 @@ function MachineCard({ store, state, m, focus }: { store: GameStore; state: Game
               <span class="count">{fmt(n)}</span>
             </button>
           ))}
-          <button
-            class={`load-btn more ${picking ? 'active' : ''}`}
-            aria-expanded={picking}
-            title={`Choose from everything that fits (${options.length})`}
-            onClick={() => setPicking(!picking)}
-          >
-            ＋{options.length > quick.length ? <span class="count">{options.length}</span> : null}
-          </button>
         </div>
-      )}
-      {picking && options.length > 0 && (
-        <LoadPicker
-          m={m}
-          options={pickList}
-          onPick={(id) => {
-            loadAll(id);
-            setPicking(false);
-          }}
-          onOne={loadOne}
-          onClose={() => setPicking(false)}
-        />
-      )}
-      {options.length === 0 && (def.kind === 'processor' || def.burnsFuel || def.genKind === 'burn' || def.genKind === 'bio') && (
-        <p class="muted tiny">Nothing in storage fits. Drag items here from Storage to load them.</p>
       )}
 
       {def.kind === 'processor' && (
@@ -364,21 +372,16 @@ function ProcessorBody({ store, state, m }: { store: GameStore; state: GameState
   return (
     <>
       <div class="flow">
-        {m.input || working > 0 ? (
-          <button
-            class="flow-in unloadable"
-            title={`Unload ${getItem(m.input?.item ?? m.slots.find((s) => s.item)!.item!).name} back to storage (cancels the current operation)`}
-            onClick={() => store.dispatch({ t: 'unload', uid: m.uid, slot: 'input' })}
-          >
-            <Icon item={m.input?.item ?? m.slots.find((s) => s.item)!.item!} size={24} />
-            <span class="count">{(m.input?.n ?? 0) + working}</span>
-            <span class="unload-hint" aria-hidden="true">⏏</span>
-          </button>
-        ) : (
-          <div class="flow-in">
+        <SlotMenu store={store} state={state} m={m} slot="input" filled={!!m.input || working > 0} class="flow-in">
+          {m.input || working > 0 ? (
+            <>
+              <Icon item={m.input?.item ?? m.slots.find((s) => s.item)!.item!} size={24} title="" />
+              <span class="count">{(m.input?.n ?? 0) + working}</span>
+            </>
+          ) : (
             <span class="muted small">empty</span>
-          </div>
-        )}
+          )}
+        </SlotMenu>
         <div class="flow-slots">
           {m.slots.map((s, i) => (
             <Bar key={i} value={s.progress} max={s.required || 1} kind={s.item ? 'work' : 'empty'} />
@@ -403,7 +406,7 @@ function ProcessorBody({ store, state, m }: { store: GameStore; state: GameState
         <div class="sub-row">
           <span title="Fuel" aria-hidden="true">🔥</span>
           <Bar value={m.burnLeft} max={m.burnTotal || 1} kind="fuel" />
-          <FuelStack store={store} m={m} empty="no fuel" />
+          <FuelStack store={store} state={state} m={m} empty="no fuel" />
         </div>
       )}
       {def.process === 'infusing' && <InfuseRow store={store} state={state} m={m} />}
@@ -436,7 +439,7 @@ function GeneratorBody({ store, state, m }: { store: GameStore; state: GameState
         <div class="sub-row">
           <span aria-hidden="true">🔥</span>
           <Bar value={m.burnLeft} max={m.burnTotal || 1} kind="fuel" />
-          <FuelStack store={store} m={m} empty={def.genKind === 'bio' ? 'needs bio fuel' : 'needs fuel'} />
+          <FuelStack store={store} state={state} m={m} empty={def.genKind === 'bio' ? 'needs bio fuel' : 'needs fuel'} />
         </div>
       )}
       {def.genKind === 'solar' && <div class="muted small">{isDay(state.tick) ? '☀ Daytime' : '☾ Night: no output'}</div>}
@@ -490,30 +493,17 @@ function DefenseBody({ state, m }: { state: GameState; m: MachineInstance }) {
   }
 }
 
-function FuelStack({ store, m, empty }: { store: GameStore; m: MachineInstance; empty: string }) {
-  if (!m.fuel) {
-    return m.burnLeft > 0 ? (
-      <span class="muted small" title="The last piece of fuel is burning; it can't be taken back out">
-        last piece burning
-      </span>
-    ) : (
-      <span class="muted small">{empty}</span>
-    );
-  }
-  const name = getItem(m.fuel.item).name;
+function FuelStack({ store, state, m, empty }: { store: GameStore; state: GameState; m: MachineInstance; empty: string }) {
   return (
-    <span class="fuel-slot">
-      <span class="fuel-count" title={`${m.fuel.n} ${name} waiting to burn`}>
-        <Icon item={m.fuel.item} size={16} /> {m.fuel.n}
-      </span>
-      <button
-        class="btn tiny eject"
-        title={`Take the ${m.fuel.n} ${name} back to storage (the piece already burning stays lit)`}
-        onClick={() => store.dispatch({ t: 'unload', uid: m.uid, slot: 'fuel' })}
-      >
-        ⏏ Eject
-      </button>
-    </span>
+    <SlotMenu store={store} state={state} m={m} slot="fuel" filled={!!m.fuel} class="fuel-slot">
+      {m.fuel ? (
+        <span class="fuel-count">
+          <Icon item={m.fuel.item} size={16} title="" /> {m.fuel.n}
+        </span>
+      ) : (
+        <span class="muted small">{m.burnLeft > 0 ? 'last piece burning' : empty}</span>
+      )}
+    </SlotMenu>
   );
 }
 
@@ -532,19 +522,12 @@ function InfuseRow({ store, state, m }: { store: GameStore; state: GameState; m:
   return (
     <>
       <div class="sub-row">
-        <span class="small" title={holds ? `${holds.type}, from ${infuseFrom(holds.type)}` : 'Infuse tank'}>
-          {holds ? holds.type : 'infuse'}
-        </span>
+        <SlotMenu store={store} state={state} m={m} slot="infuse" filled={!!holds} class="infuse-slot">
+          <span class="small" title={holds ? `${holds.type}, from ${infuseFrom(holds.type)}${back > 0 ? ` · taking out returns ${back} ${getItem(src!.item).name}` : ''}` : 'Infuse tank'}>
+            {holds ? holds.type : 'infuse'}
+          </span>
+        </SlotMenu>
         <Bar value={holds?.amount ?? 0} max={BALANCE.infuseCapacity} kind={`infuse-${holds?.type ?? 'none'}`} label={`${holds?.amount ?? 0}`} />
-        {holds && (
-          <button
-            class="btn tiny eject"
-            title={back > 0 ? `Empty the tank: ${back} ${getItem(src!.item).name} back to storage${holds.amount % src!.amount ? ' (the leftover bit is lost)' : ''}` : 'Empty the tank (too little to give an item back)'}
-            onClick={() => store.dispatch({ t: 'unload', uid: m.uid, slot: 'infuse' })}
-          >
-            ⏏ Dump
-          </button>
-        )}
       </div>
       {short && need && (
         <div class="infuse-need">
@@ -591,94 +574,6 @@ function ActivityBar({ m, def }: { m: MachineInstance; def: MachineDef }) {
       title={on ? `${label} · ${pct}%` : `Stopped: ${label}`}
     >
       <div class="activity-fill" style={{ width: on ? `${Math.max(pct, 4)}%` : '100%' }} />
-    </div>
-  );
-}
-
-/** The Enchanting Table: bookshelves around it, your level, and three offers for a piece of your gear. */
-function EnchanterBody({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
-  const shelves = shelvesAt(state, m.uid);
-  const level = levelInfo(state.player.xp).level;
-  const gear: Array<{ target: EnchantTarget; slot: ToolSlot }> = [
-    ...Object.entries(state.equipped).map(([k, slot]) => ({ target: { kind: 'tool', slot: k } as EnchantTarget, slot: slot! })),
-    ...ARMOR_SLOTS.filter((k) => state.armor[k]).map((k) => ({ target: { kind: 'armor', slot: k } as EnchantTarget, slot: state.armor[k]! })),
-  ].filter((g) => g.slot && (getItem(g.slot.item).enchantability ?? 0) > 0);
-  const [pick, setPick] = useState(0);
-  const chosen = gear[Math.min(pick, gear.length - 1)];
-  const offers = chosen ? enchantOffers(state, chosen.slot.item, shelves) : [];
-  const done = chosen && chosen.slot.ench && Object.keys(chosen.slot.ench).length > 0;
-  const haveShelves = state.inv['bookshelf'] ?? 0;
-  return (
-    <div class="enchanter">
-      <div class="shelves">
-        <span class="small">
-          📚 Bookshelves <b>{shelves}</b>/{MAX_SHELVES}
-        </span>
-        {shelves < MAX_SHELVES && haveShelves > 0 && (
-          <button class="btn tiny" onClick={() => store.dispatch({ t: 'load', uid: m.uid, item: 'bookshelf', n: MAX_SHELVES - shelves })}>
-            + add {Math.min(haveShelves, MAX_SHELVES - shelves)}
-          </button>
-        )}
-        {shelves > 0 && (
-          <button class="btn tiny ghost" title="Take the bookshelves back" onClick={() => store.dispatch({ t: 'unload', uid: m.uid, slot: 'input' })}>
-            take back
-          </button>
-        )}
-        <span class="muted tiny">{shelves < MAX_SHELVES ? 'more shelves, higher levels (30 at 15)' : 'full power'}</span>
-      </div>
-      <div class="small">
-        Your level: <b class="xp-level">{level}</b>
-      </div>
-      {gear.length === 0 ? (
-        <p class="muted small">Equip a tool, weapon or armor to enchant it.</p>
-      ) : (
-        <>
-          <div class="ench-gear" role="radiogroup" aria-label="Item to enchant">
-            {gear.map((g, i) => (
-              <button
-                key={`${g.target.kind}:${g.target.slot}`}
-                role="radio"
-                aria-checked={g === chosen}
-                class={`slot small ${g === chosen ? 'active' : ''} ${g.slot.ench && Object.keys(g.slot.ench).length ? 'enchanted' : ''}`}
-                title={getItem(g.slot.item).name}
-                onClick={() => setPick(i)}
-              >
-                <Icon item={g.slot.item} size={22} title="" />
-              </button>
-            ))}
-          </div>
-          {chosen && done ? (
-            <p class="small">
-              {getItem(chosen.slot.item).name}:{' '}
-              {Object.entries(chosen.slot.ench!).map(([id, l]) => (
-                <span key={id} class="ench-tag">
-                  {enchantLabel(id, l)}
-                </span>
-              ))}
-            </p>
-          ) : (
-            <div class="offers">
-              {offers.map((o, i) => {
-                const names = Object.entries(o.ench) as Array<[string, number]>;
-                const first = names[0];
-                const can = level >= o.cost && names.length > 0;
-                return (
-                  <button
-                    key={i}
-                    class="offer"
-                    disabled={!can}
-                    title={names.length ? `${names.length > 1 ? 'And more…' : ''} Costs ${o.cost} levels` : 'Nothing at this level'}
-                    onClick={() => chosen && store.dispatch({ t: 'enchant', uid: m.uid, target: chosen.target, option: i })}
-                  >
-                    <span class="offer-name">{first ? `${enchantLabel(first[0], first[1])}${names.length > 1 ? ' …' : ''}` : '—'}</span>
-                    <span class={`offer-cost ${level >= o.cost ? '' : 'short'}`}>{o.cost}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
     </div>
   );
 }

@@ -8,11 +8,11 @@ export const SURVIVAL = {
   startSaturation: 50,
   exhaustionPerFood: 4000,
   /** Each swing at a block or tree. */
-  exhaustMine: 20,
+  exhaustMine: 60,
   /** Each swing at a mob. */
-  exhaustAttack: 40,
+  exhaustAttack: 200,
   /** Extra when you finish a block or kill a mob. */
-  exhaustFinish: 25,
+  exhaustFinish: 50,
   /** Taking a hit (vanilla 0.3). */
   exhaustHurt: 300,
   /** Healing half a heart (vanilla 3.0). */
@@ -25,6 +25,10 @@ export const SURVIVAL = {
   starveFloor: 1,
   /** Ticks you wait after dying. */
   respawnTicks: 200,
+  /** Hunger effect (rotten flesh): extra exhaustion per tick (vanilla 0.025). */
+  hungerEffect: 25,
+  /** Poison: half a heart every this many ticks, never below half a heart. */
+  poisonTicks: 25,
   /** Powered gear recharges from the base grid at this many J/t. */
   rechargePerTick: 2000,
 } as const;

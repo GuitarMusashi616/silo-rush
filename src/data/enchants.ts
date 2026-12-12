@@ -41,3 +41,12 @@ export function enchantLabel(id: string, level: number): string {
 
 /** Most bookshelves that count around a table (vanilla: 15). */
 export const MAX_SHELVES = 15;
+
+/** Enchanted books are one item per enchantment and level, so they stack like the real thing. */
+export const bookId = (ench: string, level: number): string => `book_${ench}_${level}`;
+
+export function parseBook(item: string): { ench: EnchantId; level: number } | null {
+  const m = /^book_([a-z_]+)_(\d)$/.exec(item);
+  if (!m || !ENCHANT_BY_ID.has(m[1] as EnchantId)) return null;
+  return { ench: m[1] as EnchantId, level: Number(m[2]) };
+}

@@ -22,9 +22,14 @@ export type GameEvent =
   | { type: 'hurt'; damage: number; source: string }
   | { type: 'died'; source: string; levels: number }
   | { type: 'respawned' }
+  | { type: 'exploded'; ctx: ContextId; target: string }
+  | { type: 'discovered'; ctx: ContextId; zone: string }
+  | { type: 'findCleared'; ctx: ContextId; zone: string }
   | { type: 'ate'; item: ItemId }
   | { type: 'levelUp'; level: number }
   | { type: 'enchanted'; item: ItemId; ench: Record<string, number> }
+  | { type: 'repaired'; item: ItemId }
+  | { type: 'ground'; item: ItemId }
   // Combat. `side` is the player index the event is about (0 = the local player).
   | { type: 'assembled'; side: number; uid: number; tier: number }
   | { type: 'armed'; side: number; uid: number; item: ItemId }

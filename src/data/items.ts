@@ -1,6 +1,7 @@
 // Item registry. Names follow the source mods (vanilla, Mekanism, ICBM Classic,
 // VoltzEngine, Atomic Science); the game itself uses its own original art.
 import type { ArmorSlot, ItemCategory, ItemDef, Source, ToolStats } from '../core/types';
+import { ENCHANTS, bookId, enchantLabel } from './enchants';
 
 const defs: ItemDef[] = [];
 
@@ -42,17 +43,31 @@ item('leather', 'Leather', 'raw', '#9a5b30', 'vanilla');
 item('feather', 'Feather', 'raw', '#f0f0f0', 'vanilla');
 item('string', 'String', 'raw', '#e8e8e8', 'vanilla');
 item('bone', 'Bone', 'raw', '#e6e2cf', 'vanilla');
-item('rotten_flesh', 'Rotten Flesh', 'food', '#8a5a3a', 'vanilla', { food: { hunger: 4, saturation: 8 } });
-item('spider_eye', 'Spider Eye', 'raw', '#9a2238', 'vanilla');
+item('rotten_flesh', 'Rotten Flesh', 'food', '#8a5a3a', 'vanilla', { food: { hunger: 4, saturation: 8, effect: { kind: 'hunger', ticks: 600, chance: 800 } } });
+item('spider_eye', 'Spider Eye', 'food', '#9a2238', 'vanilla', { food: { hunger: 2, saturation: 32, effect: { kind: 'poison', ticks: 100, chance: 1000 } } });
 item('gunpowder', 'Gunpowder', 'raw', '#5a5a5a', 'vanilla');
 item('ender_pearl', 'Ender Pearl', 'raw', '#1f6f5f', 'vanilla');
 item('raw_beef', 'Raw Beef', 'food', '#c4473a', 'vanilla', { food: { hunger: 3, saturation: 18 } });
 item('steak', 'Steak', 'food', '#8a4a2a', 'vanilla', { food: { hunger: 8, saturation: 128 } });
-item('raw_chicken', 'Raw Chicken', 'food', '#f0c8b0', 'vanilla', { food: { hunger: 2, saturation: 12 } });
+item('raw_chicken', 'Raw Chicken', 'food', '#f0c8b0', 'vanilla', { food: { hunger: 2, saturation: 12, effect: { kind: 'hunger', ticks: 600, chance: 300 } } });
+item('raw_porkchop', 'Raw Porkchop', 'food', '#f0a0a0', 'vanilla', { food: { hunger: 3, saturation: 18 } });
+item('cooked_porkchop', 'Cooked Porkchop', 'food', '#c87a4a', 'vanilla', { food: { hunger: 8, saturation: 128 } });
+item('melon_slice', 'Melon Slice', 'food', '#e8503a', 'vanilla', { food: { hunger: 2, saturation: 12 }, accent: '#4a9a2a' });
+item('clay_ball', 'Clay', 'raw', '#a8b0c0', 'vanilla');
+item('brick', 'Brick', 'ingot', '#b0583a', 'vanilla');
 item('cooked_chicken', 'Cooked Chicken', 'food', '#d8a060', 'vanilla', { food: { hunger: 6, saturation: 72 } });
 item('bread', 'Bread', 'food', '#c89a4a', 'vanilla', { food: { hunger: 5, saturation: 60 } });
 item('cactus', 'Cactus', 'raw', '#3a8a3a', 'vanilla', { accent: '#2a6a2a' });
 item('book', 'Book', 'component', '#8a3a2a', 'vanilla', { accent: '#f0e8d0' });
+// Loot tables drop this; it turns into a random real enchanted book when found.
+item('enchanted_book', 'Enchanted Book', 'book', '#7a3aa8', 'game');
+for (const e of ENCHANTS) {
+  for (let l = 1; l <= e.max; l++) {
+    item(bookId(e.id, l), `Enchanted Book (${enchantLabel(e.id, l)})`, 'book', '#7a3aa8', 'vanilla', {
+      description: `Put it on gear at an Anvil to give it ${enchantLabel(e.id, l)}. ${e.blurb}`,
+    });
+  }
+}
 item('bookshelf', 'Bookshelf', 'block', '#b08a55', 'vanilla', {
   accent: '#8a3a2a',
   description: 'Put up to 15 around an Enchanting Table for stronger enchantments.',
@@ -148,7 +163,13 @@ item('iron_block', 'Block of Iron', 'block', '#e0e0e0', 'vanilla');
 item('gold_block', 'Block of Gold', 'block', '#f5d63a', 'vanilla');
 item('diamond_block', 'Block of Diamond', 'block', '#5ee0d8', 'vanilla');
 item('redstone_block', 'Block of Redstone', 'block', '#a81010', 'vanilla');
-item('anvil', 'Anvil', 'block', '#4a4a4a', 'vanilla');
+item('anvil', 'Anvil', 'machine', '#4a4a4a', 'vanilla', {
+  description: 'Repair gear with its material, or put an enchanted book on it, for experience levels.',
+});
+item('grindstone', 'Grindstone', 'machine', '#8a8a8a', 'vanilla', {
+  accent: '#7a5230',
+  description: 'Takes the enchantments off gear (and books) and gives some of the experience back.',
+});
 item('clock', 'Clock', 'component', '#f5d63a', 'vanilla');
 item('arrow', 'Arrow', 'component', '#b0b0b0', 'vanilla');
 item('tnt', 'TNT', 'explosive', '#d8402a', 'vanilla', { accent: '#f0f0f0' });
@@ -202,8 +223,12 @@ export const ARMOR_PIECES: ReadonlyArray<[slot: ArmorSlot, suffix: string, label
   ['feet', 'boots', 'Boots', 13],
 ];
 
+/** What each piece of gear is mended with on an anvil. */
+export const REPAIR_MATERIAL = new Map<string, string>();
+
 for (const m of MATERIALS) {
   const kinds = m.tools ?? (['pickaxe', 'axe', 'shovel', 'sword'] as const);
+  for (const k of [...kinds, 'paxel', 'helmet', 'chestplate', 'leggings', 'boots']) REPAIR_MATERIAL.set(`${m.prefix}_${k}`, m.mat);
   for (const kind of kinds) {
     const label = kind === 'pickaxe' ? 'Pickaxe' : kind === 'axe' ? 'Axe' : kind === 'shovel' ? 'Shovel' : 'Sword';
     // A sword's "power" is its damage per swing.
@@ -229,23 +254,25 @@ for (const m of MATERIALS) {
 tool('atomic_disassembler', 'Atomic Disassembler', '#3a4a5a', 'mekanism', { kind: 'paxel', tier: 3, power: 22, durability: 1000 }, '#3ad8f0');
 Object.assign(defs[defs.length - 1]!, {
   powered: { capacity: 1_000_000, perUse: 1000 },
-  enchantability: 0,
+  enchantability: 14,
   description: 'Pickaxe, axe and shovel in one, and a fair weapon. Runs on power: it recharges from your base grid and never breaks.',
 });
 tool('electric_bow', 'Electric Bow', '#4a5a6a', 'mekanism', { kind: 'sword', tier: 2, power: 9, durability: 120 }, '#3ad8f0');
 Object.assign(defs[defs.length - 1]!, {
   powered: { capacity: 120_000, perUse: 1000 },
-  enchantability: 1,
+  enchantability: 10,
   description: 'Shoots mobs from range: they hit back half as often. Recharges from your base grid.',
 });
 item('free_runners', 'Free Runners', 'armor', '#3a4a5a', 'mekanism', {
   armor: { slot: 'feet', points: 2, durability: 160 },
   powered: { capacity: 64_000, perUse: 400 },
+  enchantability: 10,
   accent: '#3ad8f0',
   description: 'Powered boots: soak up blows while charged and recharge from your base grid.',
 });
 
 tool('fishing_rod', 'Fishing Rod', '#8a6a3a', 'vanilla', { kind: 'rod', tier: 0, power: 2, durability: 64 });
+defs[defs.length - 1]!.enchantability = 1;
 tool('hammer', 'Hammer', '#8a8f96', 'voltz', { kind: 'hammer', tier: 0, power: 1, durability: 256 });
 
 // ── VoltzEngine parts ───────────────────────────────────────────────────────

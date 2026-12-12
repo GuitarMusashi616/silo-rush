@@ -8,6 +8,8 @@ export interface ToolSlot {
   damage: number;
   /** Enchantments and their levels. */
   ench?: Record<string, number>;
+  /** Times it has been on an anvil (each doubles the next extra cost). */
+  work?: number;
 }
 
 export interface Player {
@@ -25,6 +27,26 @@ export interface Player {
   dead: number;
   /** The food eaten automatically when hungry. */
   eat: ItemId | null;
+  /** Ticks left on food effects: Hunger (from rotten flesh, raw chicken) and Poison (spider eyes). */
+  hunger?: number;
+  poison?: number;
+}
+
+/** A mob you're fighting: it hits you on its own timer until it dies or you leave it. */
+export interface Fight {
+  ctx: ContextId;
+  target: string;
+  /** Ticks until its next hit. */
+  timer: number;
+  /** Ticks since you last swung at it; after 10 s you've walked away. */
+  idle: number;
+}
+
+/** A discovery that's open: the zone, the zone it was found from, and what's left in it. */
+export interface Find {
+  zone: string;
+  from: string;
+  left: string[];
 }
 
 export interface GatherProgress {
@@ -103,6 +125,8 @@ export interface GameState {
   enchStash: Record<string, Record<string, number>>;
   /** Picks the Enchanting Table's offers; changes after each enchant (like vanilla 1.8's seed). */
   enchantSeed: number;
+  fight?: Fight | null;
+  finds?: Partial<Record<ContextId, Find>>;
   gather: Record<ContextId, GatherProgress>;
   machines: MachineInstance[];
   nextUid: number;
@@ -135,11 +159,13 @@ export function createState(seed: number): GameState {
     armor: {},
     player: newPlayer(),
     enchStash: {},
+    fight: null,
+    finds: {},
     enchantSeed: (s * 2654435761) >>> 0,
     gather: {
       mining: { zone: 'surface', target: null, progress: 0 },
       woodcutting: { zone: 'forest', target: null, progress: 0 },
-      hunting: { zone: 'night', target: null, progress: 0 },
+      hunting: { zone: 'plains', target: null, progress: 0 },
       fishing: { zone: 'river', target: null, progress: 0 },
       nether: { zone: 'wastes', target: null, progress: 0 },
     },
@@ -167,6 +193,9 @@ export function upgradeState(s: GameState): GameState {
   s.player ??= newPlayer();
   s.enchStash ??= {};
   s.enchantSeed ??= (s.seed * 2654435761) >>> 0;
+  s.finds ??= {};
+  // The Night Fields became the Plains.
+  if (s.gather.hunting.zone === 'night') s.gather.hunting = { zone: 'plains', target: null, progress: 0 };
   return s;
 }
 

@@ -25,6 +25,7 @@ export type ItemCategory =
   | 'block'
   | 'food'
   | 'armor'
+  | 'book'
   | 'structure';
 
 export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'sword' | 'rod' | 'paxel' | 'hammer' | 'igniter';
@@ -59,7 +60,7 @@ export interface ItemDef {
   tool?: ToolStats;
   armor?: { slot: ArmorSlot; points: number; durability: number };
   /** Hunger points restored and saturation (×10) when eaten. */
-  food?: { hunger: number; saturation: number };
+  food?: { hunger: number; saturation: number; effect?: { kind: 'hunger' | 'poison'; ticks: number; chance: number } };
   /** How well it takes enchantments (vanilla/Mekanism enchantability). */
   enchantability?: number;
   powered?: Powered;
@@ -113,7 +114,7 @@ export interface MachineRecipe {
 
 export interface MachineDef {
   item: ItemId;
-  kind: 'processor' | 'generator' | 'storage' | 'logistics' | 'defense' | 'enchanter';
+  kind: 'processor' | 'generator' | 'storage' | 'logistics' | 'defense' | 'enchanter' | 'anvil' | 'grindstone';
   /** What a defense block does. */
   defense?: DefenseKind;
   process?: ProcessKind;
@@ -162,8 +163,14 @@ export interface GatherTarget {
   drops: Drop[];
   /** Consumes this item when gathered (e.g. an empty bucket for lava). */
   consumes?: Stack;
-  /** A mob that fights back: half-hearts per hit and the chance per mille it lands one per swing. */
-  hostile?: { damage: number; chance: number };
+  /**
+   * Fights back: once engaged it deals `damage` half-hearts every `every` ticks
+   * (0 = never on its own) until it dies, plus a `chance` per mille of a hit
+   * each time you swing. An exploding one (creeper, TNT trap) goes off once and is gone.
+   */
+  hostile?: { damage: number; every: number; chance: number; explode?: boolean };
+  /** Only turns up by day or by night. */
+  time?: 'day' | 'night';
   /** Experience for finishing it. */
   xp?: number;
   /** Fortune multiplies its drops. */
@@ -178,6 +185,12 @@ export interface GatherZone {
   /** An item that must be in storage to go there (kept, not used up). */
   needs?: ItemId;
   needsHint?: string;
+  /** Chip colour for discoveries. */
+  color?: string;
+  /** A discovery: the fixed run of target ids it holds. It closes once they're done. */
+  temporary?: readonly string[];
+  /** Discoveries this zone can turn up: [zone id, chance per mille per finished target]. */
+  discover?: ReadonlyArray<readonly [string, number]>;
   targets: GatherTarget[];
 }
 

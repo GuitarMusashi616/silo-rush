@@ -2,6 +2,7 @@
 // the item's colours. Returned as strings so animations can clone them cheaply.
 import { ITEMS } from '../data/items';
 import type { ItemDef } from '../core/types';
+import { itemArt } from './itemArt';
 
 const cache = new Map<string, string>();
 
@@ -10,7 +11,7 @@ export function iconSvg(itemId: string, size = 32): string {
   const hit = cache.get(key);
   if (hit) return hit;
   const def = ITEMS.get(itemId);
-  const body = def ? shape(def) : `<rect x="4" y="4" width="24" height="24" fill="#f0f" />`;
+  const body = def ? (itemArt(itemId) ?? shape(def)) : `<rect x="4" y="4" width="24" height="24" fill="#f0f" />`;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="${size}" height="${size}" aria-hidden="true">${body}</svg>`;
   cache.set(key, svg);
   return svg;
@@ -78,6 +79,8 @@ function shape(d: ItemDef): string {
       return `<rect x="5" y="7" width="22" height="18" rx="2" fill="${c}" stroke="${dark}" stroke-width="1.2"/><path d="M9 12 H23 M9 16 H19 M9 20 H23" stroke="${light}" stroke-width="1.4"/><rect x="2" y="11" width="3" height="2" fill="#c8a030"/><rect x="27" y="19" width="3" height="2" fill="#c8a030"/>`;
     case 'tool':
       return toolShape(d, c, dark);
+    case 'book':
+      return `<rect x="6" y="4" width="20" height="24" rx="2" fill="${c}" stroke="${dark}"/><rect x="8" y="6" width="16" height="20" fill="${light}" opacity="0.4"/>`;
     case 'armor':
       return armorShape(d.armor?.slot ?? 'chest', c, dark, light);
     case 'machine':

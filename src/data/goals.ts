@@ -7,6 +7,8 @@ export const GOALS: readonly Goal[] = [
   { id: 'wood_pick', item: 'wooden_pickaxe', n: 1, age: 'Stone Age', blurb: 'Your first pickaxe: mine stone and coal.' },
   { id: 'furnace', item: 'furnace', n: 1, age: 'Stone Age', blurb: 'Smelt your first ores.' },
   { id: 'iron_pick', item: 'iron_pickaxe', n: 1, age: 'Industrial', blurb: 'Iron tools reach the Deep Layers.' },
+  { id: 'bookshelf', item: 'bookshelf', n: 1, age: 'Industrial', blurb: 'Planks and books. Each one around the Enchanting Table raises its offers, up to 15.' },
+  { id: 'enchanting', item: 'enchanting_table', n: 1, age: 'Industrial', blurb: 'Diamonds, obsidian and a book: spend experience on enchanted gear.' },
   { id: 'heat_gen', item: 'heat_generator', n: 1, age: 'Industrial', blurb: 'Burns coal for 150 J/t. Every Mekanism machine runs on power, so build this first.' },
   { id: 'infuser', item: 'metallurgic_infuser', n: 1, age: 'Industrial', blurb: 'The heart of Mekanism: steel, circuits, alloys.' },
   { id: 'circuit', item: 'basic_circuit', n: 1, age: 'Mekanism', blurb: 'Osmium + redstone in the Infuser.' },

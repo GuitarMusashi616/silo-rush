@@ -104,6 +104,7 @@ shaped('bread', 1, ['WWW'], { W: 'wheat' }, 'vanilla');
 shapeless('book', 1, ['paper', 'paper', 'paper', 'leather'], 'vanilla');
 shaped('bookshelf', 1, ['PPP', 'BBB', 'PPP'], { P: 'planks', B: 'book' }, 'vanilla');
 shaped('enchanting_table', 1, [' B ', 'DOD', 'OOO'], { B: 'book', D: 'diamond', O: 'obsidian' }, 'vanilla');
+shaped('grindstone', 1, ['SCS', 'P P'], { S: 'stick', C: 'stone', P: 'planks' }, 'vanilla', { note: 'Vanilla uses a stone slab; plain stone here.' });
 shaped('compass', 1, [' I ', 'IRI', ' I '], { I: 'iron_ingot', R: 'redstone' }, 'vanilla');
 shaped('fishing_rod', 1, ['  S', ' ST', 'S T'], { S: 'stick', T: 'string' }, 'vanilla');
 shaped('bucket', 1, ['I I', ' I '], { I: 'iron_ingot' }, 'vanilla');
@@ -281,6 +282,8 @@ for (const [inp, out] of [
   ['log', 'charcoal'],
   ['raw_beef', 'steak'],
   ['raw_chicken', 'cooked_chicken'],
+  ['raw_porkchop', 'cooked_porkchop'],
+  ['clay_ball', 'brick'],
   ['fish', 'cooked_fish'],
   ['netherrack', 'stone'],
 ] as const) {

@@ -98,7 +98,7 @@ function viaText(node: ReqNode): string {
 
 function NextStep({ node, state, store }: { node: ReqNode; state: GameState; store: GameStore }) {
   let text = '';
-  let action: { label: string; run: () => void } | null = null;
+  let action: { label: string; run: (max: boolean) => void } | null = null;
   const name = getItem(node.item).name;
   if (node.via.kind === 'gather') {
     const s = [...node.via.sources].sort((a, b) => a.minTier - b.minTier)[0]!;
@@ -111,7 +111,7 @@ function NextStep({ node, state, store }: { node: ReqNode; state: GameState; sto
     const recipe = node.via.recipe;
     const check = checkCraft(state, recipe);
     text = check.max > 0 ? `Craft ${name}` : `Craft ${name}: ${check.blocker}`;
-    if (check.max > 0) action = { label: 'Craft', run: () => store.dispatch({ t: 'craft', recipe: recipe.id, times: 1 }) };
+    if (check.max > 0) action = { label: 'Craft', run: (max) => store.dispatch({ t: 'craft', recipe: recipe.id, times: max ? check.max : 1 }) };
   } else {
     text = `${name} is not obtainable in this version yet`;
   }
@@ -121,7 +121,7 @@ function NextStep({ node, state, store }: { node: ReqNode; state: GameState; sto
       <Icon item={node.item} size={20} />
       <span>{text}</span>
       {action && (
-        <button class="btn small primary" onClick={action.run}>
+        <button class="btn small primary" onClick={(e) => action!.run((e as MouseEvent).shiftKey)}>
           {action.label}
         </button>
       )}
@@ -156,7 +156,10 @@ function TreeNode({ node, state, store, depth, onSelect }: { node: ReqNode; stat
         </span>
         {!done && <span class={`via via-${node.via.kind}`}>{viaText(node)}</span>}
         {!done && recipe && check && check.max > 0 && (
-          <button class="btn tiny primary" onClick={() => store.dispatch({ t: 'craft', recipe: recipe.id, times: Math.min(check.max, Math.ceil(node.missing / recipe.out.n)) })}>
+          <button
+            class="btn tiny primary"
+            onClick={(e) => store.dispatch({ t: 'craft', recipe: recipe.id, times: (e as MouseEvent).shiftKey ? check.max : Math.min(check.max, Math.ceil(node.missing / recipe.out.n)) })}
+          >
             Craft
           </button>
         )}
@@ -209,11 +212,11 @@ export function Workbench({ store, state, last }: { store: GameStore; state: Gam
   const times = pending && last ? last.times : 1;
 
   const status = empty
-    ? 'Drag items from Storage into the grid, or press ⇩ Workbench on a recipe in the recipe book.'
+    ? ''
     : !recipe
       ? 'No recipe matches this layout.'
       : check!.max > 0
-        ? `Makes ${recipe.out.n} ${getItem(recipe.out.item).name}${check!.max > 1 ? ` · Shift-click Craft for all ${check!.max}` : ''}`
+        ? `Makes ${recipe.out.n} ${getItem(recipe.out.item).name}`
         : (check!.blocker ?? 'Cannot craft');
 
   const dropOn = (i: number, e: DragEvent) => {
@@ -523,7 +526,6 @@ export function RecipeBook({
           <input type="checkbox" checked={onlyCraftable} onChange={(e) => setOnlyCraftable(e.currentTarget.checked)} />
           Craftable now
         </label>
-        {onlyCraftable && <span class="muted tiny">Shift-click Craft = max</span>}
       </div>
       {selected && ITEMS.has(selected) && (
         <ItemDetail
@@ -732,7 +734,7 @@ function ItemDetail({
             <div class="book-out">
               <Icon item={r.out.item} size={30} />
               <span>×{r.out.n}</span>
-              <button class="btn small primary" disabled={check.max <= 0} title={check.blocker ?? ''} onClick={() => store.dispatch({ t: 'craft', recipe: r.id, times: 1 })}>
+              <button class="btn small primary" disabled={check.max <= 0} title={check.blocker ?? ''} onClick={(e) => store.dispatch({ t: 'craft', recipe: r.id, times: (e as MouseEvent).shiftKey ? check.max : 1 })}>
                 Craft
               </button>
               {!check.max && <span class="need small">{check.blocker}</span>}
@@ -746,7 +748,7 @@ function ItemDetail({
                       key={m.item}
                       class="btn tiny craft-part"
                       title={`Craft ${times > 1 ? `${times}× ` : ''}${getItem(m.item).name} from what you have`}
-                      onClick={() => store.dispatch({ t: 'craft', recipe: sub.recipe.id, times })}
+                      onClick={(e) => store.dispatch({ t: 'craft', recipe: sub.recipe.id, times: (e as MouseEvent).shiftKey ? sub.max : times })}
                     >
                       ⚒ Craft {getItem(m.item).name}
                       {m.n > 1 ? ` ×${Math.min(m.n, times * sub.recipe.out.n)}` : ''}

@@ -32,6 +32,25 @@ const ORDER: ItemCategory[] = [
   'food',
 ];
 
+/** Storage filter tabs. */
+const FILTERS: Array<{ id: string; icon: string; name: string; has: (id: string) => boolean }> = [
+  { id: 'all', icon: '▦', name: 'Everything', has: () => true },
+  { id: 'gear', icon: '⛏', name: 'Tools & armor', has: (id) => ['tool', 'armor'].includes(getItem(id).category) },
+  { id: 'ores', icon: '◆', name: 'Ores, ingots & dust', has: (id) => ['ore', 'ingot', 'gem', 'dust'].includes(getItem(id).category) },
+  { id: 'fuel', icon: '🔥', name: 'Fuel', has: (id) => (getItem(id).burnTicks ?? 0) > 0 },
+  { id: 'food', icon: '🍖', name: 'Food', has: (id) => !!getItem(id).food },
+  { id: 'blocks', icon: '▣', name: 'Blocks & mob drops', has: (id) => ['raw', 'block'].includes(getItem(id).category) && !getItem(id).food },
+  { id: 'parts', icon: '⚙', name: 'Parts & books', has: (id) => ['component', 'structure', 'book'].includes(getItem(id).category) },
+  {
+    id: 'machines',
+    icon: '🏭',
+    name: 'Machines',
+    has: (id) => ['machine', 'generator', 'storage', 'defense', 'launcher'].includes(getItem(id).category),
+  },
+  { id: 'war', icon: '🚀', name: 'Missiles & explosives', has: (id) => ['missile', 'explosive'].includes(getItem(id).category) },
+];
+let lastFilter = 'all';
+
 /** Tools you hold and armor you wear (not crafting tools like the hammer). */
 function wearable(item: string): boolean {
   const d = ITEMS.get(item);
@@ -51,14 +70,20 @@ export function Inventory({
   onUses: (item: string) => void;
 }) {
   const [over, setOver] = useState(false);
+  const [filter, setFilterState] = useState(lastFilter);
+  const setFilter = (f: string) => setFilterState((lastFilter = f));
   // Our own name label: shows at once and, unlike the browser's tooltip, stays up while keys are held.
   const [hover, setHover] = useState<{ item: string; x: number; y: number } | null>(null);
   const showName = (item: string, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
     setHover({ item, x: r.left + r.width / 2, y: r.top });
   };
-  const items = Object.entries(state.inv)
-    .filter(([, n]) => n > 0)
+  const stocked = Object.entries(state.inv).filter(([, n]) => n > 0);
+  // A tab whose last item ran out falls back to everything.
+  const chosen = FILTERS.find((f) => f.id === filter);
+  const tab = chosen && stocked.some(([id]) => chosen.has(id)) ? chosen : FILTERS[0]!;
+  const items = stocked
+    .filter(([id]) => tab.has(id))
     .sort(([a], [b]) => {
       const ca = ORDER.indexOf(getItem(a).category);
       const cb = ORDER.indexOf(getItem(b).category);
@@ -79,7 +104,18 @@ export function Inventory({
   ].filter((e): e is typeof e & { t: ToolSlot } => !!e.t);
 
   return (
-    <Panel title="Storage" class="inventory" extra={<span class="muted small">{items.length} kinds</span>}>
+    <Panel title="Storage" class="inventory" extra={<span class="muted small">{stocked.length} kinds</span>}>
+      <div class="inv-tabs" role="tablist" aria-label="Filter storage">
+        {FILTERS.map((f) => {
+          const n = f.id === 'all' ? stocked.length : stocked.filter(([id]) => f.has(id)).length;
+          if (n === 0 && f.id !== 'all') return null;
+          return (
+            <button key={f.id} role="tab" aria-selected={f === tab} class={`inv-tab ${f === tab ? 'active' : ''}`} title={`${f.name} (${n})`} onClick={() => setFilter(f.id)}>
+              {f.icon}
+            </button>
+          );
+        })}
+      </div>
       {equipped.length > 0 && (
         <div class="equipped-row">
           <span class="muted tiny">Equipped:</span>
@@ -103,7 +139,7 @@ export function Inventory({
         </div>
       )}
       <div class="inv-grid" data-inv-panel>
-        {items.length === 0 && <p class="muted">Empty. Start clicking!</p>}
+        {stocked.length === 0 && <p class="muted">Empty</p>}
         {items.map(([item, n]) => {
           const def = getItem(item);
           const action = wearable(item) ? 'Equip' : def.food ? 'Eat automatically' : MACHINES.has(item) ? 'Place' : 'Recipes';
@@ -177,7 +213,6 @@ export function Inventory({
           </button>
         )}
       </div>
-      <p class="muted small">Click a tool to equip, a machine to place it, anything else for its recipes. Right-click: what it's used in.</p>
     </Panel>
   );
 }

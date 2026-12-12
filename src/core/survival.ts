@@ -1,6 +1,6 @@
 // Health, hunger, experience, armor and enchanting for the player.
-import { ENCHANTS, MAX_SHELVES, type EnchantId, type Gear } from '../data/enchants';
-import { ITEMS, getItem } from '../data/items';
+import { ENCHANTS, MAX_SHELVES, bookId, parseBook, type EnchantId, type Gear } from '../data/enchants';
+import { ITEMS, REPAIR_MATERIAL, getItem } from '../data/items';
 import { SURVIVAL, xpToNext } from '../data/survival';
 import type { GameEvent } from './events';
 import { add, take } from './inventory';
@@ -58,6 +58,8 @@ export function eat(state: GameState, item: ItemId, events: GameEvent[]): boolea
   p.food = Math.min(SURVIVAL.maxFood, p.food + food.hunger);
   // Saturation can't go above the food level (vanilla).
   p.saturation = Math.min(p.food * 10, p.saturation + food.saturation);
+  // Rotten flesh and raw chicken may give you Hunger; spider eyes poison you (vanilla).
+  if (food.effect && chance(state, food.effect.chance)) p[food.effect.kind] = Math.max(p[food.effect.kind] ?? 0, food.effect.ticks);
   events.push({ type: 'ate', item });
   return true;
 }
@@ -132,6 +134,7 @@ export function stash(state: GameState, slot: ToolSlot): void {
   add(state, slot.item, 1);
   state.wear[`equipped:${slot.item}`] = slot.damage;
   if (slot.ench && Object.keys(slot.ench).length) state.enchStash[`equipped:${slot.item}`] = slot.ench;
+  if (slot.work) state.wear[`work:${slot.item}`] = slot.work;
 }
 
 export function unstash(state: GameState, item: ItemId): ToolSlot {
@@ -139,6 +142,9 @@ export function unstash(state: GameState, item: ItemId): ToolSlot {
   const slot: ToolSlot = { item, damage: state.wear[key] ?? 0 };
   const ench = state.enchStash[key];
   if (ench) slot.ench = ench;
+  const work = state.wear[`work:${item}`];
+  if (work) slot.work = work;
+  delete state.wear[`work:${item}`];
   delete state.wear[key];
   delete state.enchStash[key];
   return slot;
@@ -204,6 +210,7 @@ function die(state: GameState, source: string, events: GameEvent[]): void {
   const eatChoice = state.player.eat;
   // You keep your storage (it's at the base), but lose your experience.
   state.player = { ...newPlayer(), dead: SURVIVAL.respawnTicks, eat: eatChoice, hp: 0 };
+  state.fight = null;
   for (const g of Object.values(state.gather)) {
     g.target = null;
     g.progress = 0;
@@ -224,6 +231,17 @@ export function stepSurvival(state: GameState, events: GameEvent[]): void {
     return;
   }
   autoEat(state, events);
+  if (p.hunger) {
+    p.hunger--;
+    exhaust(state, SURVIVAL.hungerEffect);
+  }
+  if (p.poison) {
+    p.poison--;
+    if (p.poison % SURVIVAL.poisonTicks === 0 && p.hp > 1) {
+      p.hp--;
+      events.push({ type: 'hurt', damage: 1, source: 'poison' });
+    }
+  }
   p.timer++;
   if (p.food >= SURVIVAL.regenFood && p.hp < SURVIVAL.maxHp) {
     if (p.timer >= SURVIVAL.regenTicks) {
@@ -262,10 +280,17 @@ function recharge(state: GameState): void {
 
 // ── Enchanting ──────────────────────────────────────────────────────────────
 
-export type EnchantTarget = { kind: 'tool'; slot: ToolKind } | { kind: 'armor'; slot: ArmorSlot };
+/** Gear you wear or hold, or (at the table) a plain book, or (at the grindstone) an enchanted book from storage. */
+export type EnchantTarget =
+  | { kind: 'tool'; slot: ToolKind }
+  | { kind: 'armor'; slot: ArmorSlot }
+  | { kind: 'book' }
+  | { kind: 'item'; item: ItemId };
 
 export function targetSlot(state: GameState, t: EnchantTarget): ToolSlot | undefined {
-  return t.kind === 'tool' ? state.equipped[t.slot] : state.armor[t.slot];
+  if (t.kind === 'tool') return state.equipped[t.slot];
+  if (t.kind === 'armor') return state.armor[t.slot];
+  return undefined;
 }
 
 function gearOf(def: ItemDef): Gear | null {
@@ -279,52 +304,69 @@ export interface EnchantOffer {
   ench: Record<string, number>;
 }
 
+/** The level of an enchantment that a given enchant power gives (vanilla ranges), or 0. */
+function levelAt(e: (typeof ENCHANTS)[number], power: number): number {
+  for (let i = e.max; i >= 1; i--) {
+    const lo = e.base + (i - 1) * e.step;
+    if (power >= lo && power <= lo + e.range) return i;
+  }
+  return 0;
+}
+
+/** Vanilla: power = cost + 1 + rand(ability/4) twice, then ±15%. */
+function enchantPower(rng: { rng: number }, ability: number, cost: number): number {
+  const q = Math.max(0, Math.floor(ability / 4));
+  const power = cost + 1 + randInt(rng, 0, q) + randInt(rng, 0, q);
+  return Math.max(1, Math.round((power * randInt(rng, 850, 1150)) / 1000));
+}
+
+function tableCosts(rng: { rng: number }, shelves: number): number[] {
+  const b = Math.min(MAX_SHELVES, shelves);
+  const base = randInt(rng, 1, 8) + (b >> 1) + randInt(rng, 0, b);
+  return [Math.max(Math.floor(base / 3), 1), Math.floor((base * 2) / 3) + 1, Math.max(base, b * 2)];
+}
+
 /**
- * The table's three offers for an item, vanilla 1.7 style: costs come from the
- * bookshelves (up to 30 with 15), the enchantments from the cost and the item's
- * enchantability. Pure: the same seed, item and shelves give the same offers.
+ * The table's three offers, vanilla style: costs come from the bookshelves (up
+ * to 30 with 15), the enchantments from the cost and the item's enchantability.
+ * Gear can come out with several enchantments; you only see a hint before you
+ * pay. A book gets exactly one, shown up front, so you choose it.
+ * Pure: the same seed, item and shelves give the same offers.
  */
 export function enchantOffers(state: GameState, item: ItemId, shelves: number): EnchantOffer[] {
+  const rng = { rng: (state.enchantSeed ^ hash(item)) >>> 0 };
+  if (item === 'book') {
+    return tableCosts(rng, shelves).map((cost) => {
+      const power = enchantPower(rng, 1, cost);
+      const options = ENCHANTS.map((e) => ({ e, level: levelAt(e, power) })).filter((x) => x.level > 0);
+      const i = weightedIndex(rng, options.map((x) => x.e.weight));
+      return { cost, ench: i < 0 ? {} : { [options[i]!.e.id]: options[i]!.level } };
+    });
+  }
   const def = getItem(item);
   const gear = gearOf(def);
   const ability = def.enchantability ?? 0;
   if (!gear || ability <= 0) return [];
-  const rng = { rng: (state.enchantSeed ^ hash(item)) >>> 0 };
-  const b = Math.min(MAX_SHELVES, shelves);
-  const base = randInt(rng, 1, 8) + (b >> 1) + randInt(rng, 0, b);
-  const costs = [Math.max(Math.floor(base / 3), 1), Math.floor((base * 2) / 3) + 1, Math.max(base, b * 2)];
-  return costs.map((cost) => ({ cost, ench: rollEnchants(rng, gear, ability, cost) }));
+  return tableCosts(rng, shelves).map((cost) => ({ cost, ench: rollEnchants(rng, gear, ability, cost) }));
 }
 
 function rollEnchants(rng: { rng: number }, gear: Gear, ability: number, cost: number): Record<string, number> {
-  // Vanilla: power = cost + 1 + rand(ability/4) + rand(ability/4), then ±15%.
-  const q = Math.max(0, Math.floor(ability / 4));
-  let power = cost + 1 + randInt(rng, 0, q) + randInt(rng, 0, q);
-  power = Math.max(1, Math.round((power * randInt(rng, 850, 1150)) / 1000));
+  const power = enchantPower(rng, ability, cost);
+  // Every enchantment the power reaches, at the level it reaches (vanilla picks them all from one list).
+  const options = ENCHANTS.filter((e) => e.on.includes(gear))
+    .map((e) => ({ e, level: levelAt(e, power) }))
+    .filter((x) => x.level > 0);
   const out: Record<string, number> = {};
-  const pool = () =>
-    ENCHANTS.filter((e) => e.on.includes(gear) && !out[e.id])
-      .map((e) => {
-        let level = 0;
-        for (let i = e.max; i >= 1; i--) {
-          const lo = e.base + (i - 1) * e.step;
-          if (power >= lo && power <= lo + e.range) {
-            level = i;
-            break;
-          }
-        }
-        return { e, level };
-      })
-      .filter((x) => x.level > 0);
-  for (;;) {
-    const options = pool();
-    const i = weightedIndex(rng, options.map((x) => x.e.weight));
-    if (i < 0) break;
-    out[options[i]!.e.id] = options[i]!.level;
-    // Each extra enchantment is less likely (vanilla: (power + 1) / 50, halving).
-    power = Math.floor(power / 2);
-    if (randInt(rng, 0, 49) > power) break;
-  }
+  const pick = () => {
+    const left = options.filter((x) => !out[x.e.id]);
+    const i = weightedIndex(rng, left.map((x) => x.e.weight));
+    if (i < 0) return false;
+    out[left[i]!.e.id] = left[i]!.level;
+    return true;
+  };
+  if (!pick()) return out;
+  // Vanilla: another one while rand(50) <= k, halving k each time.
+  for (let k = power; randInt(rng, 0, 49) <= k; k >>= 1) if (!pick()) break;
   return out;
 }
 
@@ -339,26 +381,180 @@ export function shelvesAt(state: GameState, uid: number): number {
   return m?.input?.item === 'bookshelf' ? Math.min(MAX_SHELVES, m.input.n) : 0;
 }
 
+/** Put one bookshelf around a table (+1) or take one back (−1). */
+export function moveShelf(state: GameState, uid: number, delta: 1 | -1): void {
+  const m = state.machines.find((x) => x.uid === uid && x.item === 'enchanting_table');
+  if (!m) return;
+  const n = m.input?.item === 'bookshelf' ? m.input.n : 0;
+  if (delta > 0) {
+    if (n >= MAX_SHELVES || !take(state, 'bookshelf', 1)) return;
+    m.input = { item: 'bookshelf', n: n + 1 };
+  } else {
+    if (n <= 0) return;
+    add(state, 'bookshelf', 1);
+    m.input = n > 1 ? { item: 'bookshelf', n: n - 1 } : null;
+  }
+}
+
+/** Take levels (vanilla takes whole levels and keeps your progress into the next). */
+function spendLevels(state: GameState, n: number): void {
+  const now = levelInfo(state.player.xp);
+  const to = now.level - n;
+  state.player.xp = xpForLevel(to) + Math.min(now.into, xpToNext(to) - 1);
+}
+
+function reseed(state: GameState): void {
+  state.enchantSeed = (Math.imul(state.enchantSeed ^ 0x5bd1e995, 2654435761) + state.tick) >>> 0;
+}
+
 export function enchant(state: GameState, uid: number, target: EnchantTarget, option: number, events: GameEvent[]): void {
   const table = state.machines.find((m) => m.uid === uid && m.item === 'enchanting_table');
+  if (!table) return;
+  const level = levelInfo(state.player.xp).level;
+  if (target.kind === 'book') {
+    const offer = enchantOffers(state, 'book', shelvesAt(state, uid))[option];
+    const e = offer && Object.entries(offer.ench)[0];
+    if (!offer || !e) return;
+    if (level < offer.cost) return void events.push({ type: 'error', message: `Needs level ${offer.cost}` });
+    if (!take(state, 'book', 1)) return;
+    spendLevels(state, offer.cost);
+    const book = bookId(e[0], e[1]);
+    add(state, book, 1, events);
+    reseed(state);
+    events.push({ type: 'enchanted', item: book, ench: offer.ench });
+    return;
+  }
   const slot = targetSlot(state, target);
-  if (!table || !slot) return;
+  if (!slot) return;
   if (slot.ench && Object.keys(slot.ench).length) {
     events.push({ type: 'error', message: `${getItem(slot.item).name} is already enchanted` });
     return;
   }
   const offer = enchantOffers(state, slot.item, shelvesAt(state, uid))[option];
   if (!offer || !Object.keys(offer.ench).length) return;
-  const level = levelInfo(state.player.xp).level;
   if (level < offer.cost) {
     events.push({ type: 'error', message: `Needs level ${offer.cost} (you are ${level})` });
     return;
   }
-  // Vanilla 1.7 takes the whole cost in levels.
-  state.player.xp = xpForLevel(level - offer.cost) + Math.min(levelInfo(state.player.xp).into, xpToNext(level - offer.cost) - 1);
+  spendLevels(state, offer.cost);
   slot.ench = { ...offer.ench };
-  state.enchantSeed = (Math.imul(state.enchantSeed ^ 0x5bd1e995, 2654435761) + state.tick) >>> 0;
+  reseed(state);
   events.push({ type: 'enchanted', item: slot.item, ench: slot.ench });
+}
+
+// ── Anvil ───────────────────────────────────────────────────────────────────
+
+/** Vanilla refuses anything that would cost this many levels or more. */
+export const TOO_EXPENSIVE = 40;
+
+/** Prior-work penalty: every anvil use doubles the next one's extra cost (vanilla). */
+function workCost(slot: ToolSlot): number {
+  return (1 << (slot.work ?? 0)) - 1;
+}
+
+export interface RepairQuote {
+  material: ItemId;
+  /** Material units used (each mends a quarter of the item). */
+  units: number;
+  cost: number;
+}
+
+export function repairQuote(state: GameState, slot: ToolSlot): RepairQuote | null {
+  const def = getItem(slot.item);
+  const material = REPAIR_MATERIAL.get(slot.item);
+  if (!material || def.powered || slot.damage <= 0) return null;
+  const quarter = Math.max(1, Math.floor(maxUses(def) / 4));
+  const units = Math.min(Math.ceil(slot.damage / quarter), state.inv[material] ?? 0);
+  if (units <= 0) return { material, units: 0, cost: 0 };
+  return { material, units, cost: units + workCost(slot) };
+}
+
+/** What a book would do to a piece of gear, and its level cost (vanilla: level × rarity, halved for books). */
+export function bookQuote(slot: ToolSlot, book: ItemId): { ench: Record<string, number>; cost: number } | null {
+  const b = parseBook(book);
+  const gear = gearOf(getItem(slot.item));
+  const e = b && ENCHANTS.find((x) => x.id === b.ench);
+  if (!b || !e || !gear || !e.on.includes(gear)) return null;
+  const had = slot.ench?.[b.ench] ?? 0;
+  const level = had === b.level ? Math.min(e.max, had + 1) : Math.max(had, b.level);
+  if (level === had) return null;
+  const rarity = e.weight >= 5 ? 1 : e.weight >= 2 ? 2 : 4;
+  return { ench: { ...(slot.ench ?? {}), [b.ench]: level }, cost: level * rarity + workCost(slot) };
+}
+
+export function anvilRepair(state: GameState, target: EnchantTarget, events: GameEvent[]): void {
+  const slot = targetSlot(state, target);
+  if (!slot || !hasBlock(state, 'anvil')) return;
+  const q = repairQuote(state, slot);
+  if (!q || q.units <= 0) return;
+  if (!payLevels(state, q.cost, events)) return;
+  take(state, q.material, q.units);
+  const quarter = Math.max(1, Math.floor(maxUses(getItem(slot.item)) / 4));
+  slot.damage = Math.max(0, slot.damage - q.units * quarter);
+  slot.work = (slot.work ?? 0) + 1;
+  events.push({ type: 'repaired', item: slot.item });
+}
+
+export function anvilBook(state: GameState, target: EnchantTarget, book: ItemId, events: GameEvent[]): void {
+  const slot = targetSlot(state, target);
+  if (!slot || !hasBlock(state, 'anvil') || (state.inv[book] ?? 0) <= 0) return;
+  const q = bookQuote(slot, book);
+  if (!q) return;
+  if (!payLevels(state, q.cost, events)) return;
+  take(state, book, 1);
+  slot.ench = q.ench;
+  slot.work = (slot.work ?? 0) + 1;
+  events.push({ type: 'enchanted', item: slot.item, ench: q.ench });
+}
+
+function payLevels(state: GameState, cost: number, events: GameEvent[]): boolean {
+  if (cost >= TOO_EXPENSIVE) {
+    events.push({ type: 'error', message: 'Too expensive!' });
+    return false;
+  }
+  const level = levelInfo(state.player.xp).level;
+  if (level < cost) {
+    events.push({ type: 'error', message: `Needs level ${cost} (you are ${level})` });
+    return false;
+  }
+  spendLevels(state, cost);
+  return true;
+}
+
+function hasBlock(state: GameState, item: ItemId): boolean {
+  return state.machines.some((m) => m.item === item);
+}
+
+// ── Grindstone ──────────────────────────────────────────────────────────────
+
+/** Experience a grindstone gives back: half to all of the enchantments' minimum power (vanilla). */
+export function grindRefund(ench: Record<string, number>): [number, number] {
+  let sum = 0;
+  for (const [id, level] of Object.entries(ench)) {
+    const e = ENCHANTS.find((x) => x.id === id);
+    if (e) sum += e.base + (level - 1) * e.step;
+  }
+  return [Math.ceil(sum / 2), sum];
+}
+
+export function grind(state: GameState, target: EnchantTarget, events: GameEvent[]): void {
+  if (!hasBlock(state, 'grindstone')) return;
+  if (target.kind === 'item') {
+    const b = parseBook(target.item);
+    if (!b || !take(state, target.item, 1)) return;
+    const [lo, hi] = grindRefund({ [b.ench]: b.level });
+    add(state, 'book', 1, events);
+    addXp(state, randInt(state, lo, hi), events);
+    events.push({ type: 'ground', item: target.item });
+    return;
+  }
+  const slot = targetSlot(state, target);
+  if (!slot?.ench || !Object.keys(slot.ench).length) return;
+  const [lo, hi] = grindRefund(slot.ench);
+  delete slot.ench;
+  slot.work = 0;
+  addXp(state, randInt(state, lo, hi), events);
+  events.push({ type: 'ground', item: slot.item });
 }
 
 export function enchantLevel(slot: ToolSlot | null | undefined, id: EnchantId): number {

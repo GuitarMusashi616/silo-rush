@@ -2087,3 +2087,191 @@ button.link {
   border-color: var(--accent);
   color: var(--accent);
 }
+
+/* ── Instant tooltips ────────────────────────────────────────────────── */
+.tip {
+  position: fixed;
+  z-index: 100;
+  max-width: 320px;
+  background: #0c0e12;
+  border: 1px solid #3a404c;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--text);
+  pointer-events: none;
+  box-shadow: 0 4px 12px #0008;
+}
+.tip[hidden] {
+  display: none;
+}
+
+/* ── Fights, night and discoveries ───────────────────────────────────── */
+.fight-bar {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 120px;
+  height: 5px;
+  background: #2a0a0a;
+  border: 1px solid #5a1a1a;
+  border-radius: 3px;
+  overflow: hidden;
+  z-index: 1;
+}
+.fight-bar span {
+  display: block;
+  height: 100%;
+  background: #f0503a;
+}
+.fight-bar.fuse span {
+  background: #f0f0f0;
+  animation: fuse 0.15s steps(2) infinite;
+}
+@keyframes fuse {
+  50% {
+    background: #4ab83a;
+  }
+}
+.chip.discovery {
+  border-width: 2px;
+  animation: discovery 1.2s ease-in-out infinite alternate;
+}
+@keyframes discovery {
+  to {
+    box-shadow: 0 0 8px var(--accent);
+  }
+}
+.find-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  vertical-align: middle;
+}
+.daytime {
+  font-size: 16px;
+  color: #f0d060;
+}
+.survival.fx-hunger .pips.food .pip:not(.f0) {
+  filter: hue-rotate(70deg) saturate(1.6);
+}
+.survival.fx-poison .pips.heart .pip:not(.f0) {
+  color: #8ab82a;
+}
+.offer-name.runes {
+  font-family: 'Courier New', monospace;
+  font-style: normal;
+  letter-spacing: 1px;
+  color: #b8a890;
+  font-size: 12px;
+}
+.offer.plain {
+  font-family: inherit;
+  font-style: normal;
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--text);
+}
+.offer.plain .offer-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.anvil-ops {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.machine.kind-anvil,
+.machine.kind-grindstone {
+  background: linear-gradient(180deg, #2a2c30, var(--panel-2));
+}
+
+/* ── Click-a-slot load menus ─────────────────────────────────────────── */
+.slot-menu {
+  position: relative;
+  display: inline-flex;
+}
+.slot-menu.flow-in {
+  padding: 0;
+}
+.slot-menu .slot-btn {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  min-height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  position: relative;
+}
+.slot-menu .slot-btn:hover,
+.slot-menu .slot-btn.active,
+.slot-menu .slot-btn:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.slot-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  min-width: 200px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.slot-pop .take-out {
+  color: var(--accent);
+  justify-content: flex-start;
+}
+.infuse-slot .slot-btn {
+  padding: 0 4px;
+}
+
+/* ── Storage filter tabs ─────────────────────────────────────────────── */
+.inv-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+.inv-tab {
+  min-width: 28px;
+  height: 24px;
+  padding: 0 4px;
+  font-size: 13px;
+  line-height: 1;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--muted);
+  cursor: pointer;
+  filter: grayscale(0.6);
+}
+.inv-tab:hover {
+  border-color: var(--accent);
+  filter: none;
+}
+.inv-tab.active {
+  background: #263040;
+  border-color: var(--accent);
+  color: var(--text);
+  filter: none;
+}

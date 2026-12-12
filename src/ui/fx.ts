@@ -3,6 +3,8 @@
 // Pure DOM + Web Animations, driven by simulation events.
 import { GOALS } from '../data/goals';
 import { getItem } from '../data/items';
+import { getContext } from '../data/gathering';
+import type { ContextId } from '../core/types';
 import { enchantLabel } from '../data/enchants';
 import type { GameEvent } from '../core/events';
 import { fmtTime } from './format';
@@ -225,6 +227,15 @@ function handle(events: GameEvent[]): void {
       case 'died':
         toast(`You were killed by ${e.source === 'starving' ? 'hunger' : e.source}${e.levels ? ` and lost ${e.levels} levels` : ''}.`, 'bad');
         break;
+      case 'discovered':
+        toast(`✦ You found a ${zoneName(e.ctx, e.zone)}!`, 'split');
+        break;
+      case 'findCleared':
+        toast(`${zoneName(e.ctx, e.zone)} cleared out.`, 'good');
+        break;
+      case 'exploded':
+        shake();
+        break;
       case 'levelUp':
         if (e.level % 5 === 0) toast(`Level ${e.level}!`, 'split');
         break;
@@ -371,4 +382,8 @@ function shake(): void {
   flash.className = 'fx-flash';
   layer?.appendChild(flash);
   flash.animate([{ opacity: 0.55 }, { opacity: 0 }], { duration: 600 }).onfinish = () => flash.remove();
+}
+
+function zoneName(ctx: ContextId, zone: string): string {
+  return getContext(ctx).zones.find((z) => z.id === zone)?.name ?? zone;
 }

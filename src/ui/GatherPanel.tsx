@@ -3,6 +3,7 @@ import { getItem } from '../data/items';
 import { activeTool, bestToolInInventory, canEnterZone, currentTarget, isContextUnlocked, toolPower, toolTier, zoneOf } from '../core/gather';
 import type { GameState } from '../core/state';
 import { armorPoints, levelInfo, maxUses } from '../core/survival';
+import { isDay } from '../core/machines';
 import { enchantLabel } from '../data/enchants';
 import { ITEMS } from '../data/items';
 import { SURVIVAL } from '../data/survival';
@@ -33,6 +34,7 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
     best && (!toolDef || (getItem(best).tool!.tier * 100 + getItem(best).tool!.power > toolDef.tool!.tier * 100 + toolDef.tool!.power));
   const unlocked = isContextUnlocked(state, ctx);
   const crack = target ? Math.floor((g.progress / target.hardness) * 8) : 0;
+  const fight = state.fight?.ctx === ctx && target?.hostile ? state.fight : null;
 
   return (
     <Panel title="Gather" class="gather">
@@ -50,6 +52,7 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
               onClick={() => setCtx(c.id)}
             >
               <span aria-hidden="true">{open ? CONTEXT_ICONS[c.id] : '🔒'}</span> {c.name}
+              {state.finds?.[c.id] && <span class="find-dot" aria-label="discovery" />}
             </button>
           );
         })}
@@ -65,31 +68,34 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
         <>
           <div class="zones">
             {context.zones.map((z) => {
+              if (z.temporary && state.finds?.[ctx]?.zone !== z.id) return null;
               const ok = canEnterZone(state, ctx, z);
+              const left = z.temporary ? state.finds?.[ctx]?.left.length : 0;
               return (
                 <button
                   key={z.id}
-                  class={`chip ${z.id === zone.id ? 'active' : ''}`}
+                  class={`chip ${z.id === zone.id ? 'active' : ''} ${z.temporary ? 'discovery' : ''}`}
+                  style={z.temporary ? { borderColor: z.color } : undefined}
                   disabled={!ok}
                   title={ok ? z.name : z.needs && !(state.inv[z.needs] ?? 0) ? z.needsHint : `Needs a ${toolNeed(context.tool, z.minTier)}`}
                   onClick={() => store.dispatch({ t: 'zone', ctx, zone: z.id })}
                 >
                   {ok ? '' : '🔒 '}
+                  {z.temporary ? '✦ ' : ''}
                   {z.name}
+                  {left ? <span class="muted tiny"> {left} left</span> : null}
                 </button>
               );
             })}
           </div>
 
-          {context.zones.some((z) => z.needs && !canEnterZone(state, ctx, z)) && (
-            <p class="muted tiny">🔒 {context.zones.find((z) => z.needs && !canEnterZone(state, ctx, z))!.needsHint}</p>
-          )}
           <button
             class={`target ${state.player.dead ? 'dead' : ''}`}
             data-gather-target
             onClick={() => store.dispatch({ t: 'click', ctx })}
             aria-label={`Gather ${target?.name ?? ''}`}
           >
+            {fight && <FightBar state={state} />}
             {state.player.dead > 0 && (
               <span class="dead-cover">
                 You died
@@ -149,7 +155,7 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
 
           <h3 class="sub">Possible finds</h3>
           <ul class="finds">
-            {zone.targets.map((t) => (
+            {(zone.temporary ? zone.targets.filter((t) => state.finds?.[ctx]?.left.includes(t.id)) : zone.targets).map((t) => (
               <FindRow key={t.id} state={state} ctx={ctx} t={t} />
             ))}
           </ul>
@@ -163,14 +169,16 @@ function FindRow({ state, ctx, t }: { state: GameState; ctx: ContextId; t: Gathe
   const kind = t.tool ?? getContext(ctx).tool;
   const tierOk = toolTier(state, kind) >= t.minTier;
   const consumeOk = !t.consumes || (state.inv[t.consumes.item] ?? 0) >= t.consumes.n;
-  const ok = tierOk && consumeOk;
+  const timeOk = !t.time || (t.time === 'day') === isDay(state.tick);
+  const ok = tierOk && consumeOk && timeOk;
   return (
     <li class={ok ? '' : 'locked'}>
       <span class="find-art" dangerouslySetInnerHTML={{ __html: targetSvg(t.color, t.accent, 18, 0) }} />
       <span class="find-name">
         {t.name}
         {t.tool === 'shovel' && <span class="muted tiny"> · shovel</span>}
-        {t.hostile && <span class="danger tiny"> · hits {t.hostile.damage / 2}♥</span>}
+        {t.time === 'night' && <span class="muted tiny" title="Night only"> ☾</span>}
+        {t.hostile && <span class="danger tiny"> · {t.hostile.explode ? 'explodes' : 'hits'} {t.hostile.damage / 2}♥</span>}
       </span>
       <span class="find-drops">
         {t.drops.map((d) => (
@@ -208,12 +216,15 @@ function SurvivalHud({ store, state }: { store: GameStore; state: GameState }) {
   const eating = p.eat ? ITEMS.get(p.eat) : null;
   const left = p.eat ? (state.inv[p.eat] ?? 0) : 0;
   return (
-    <div class={`survival ${p.hp <= 6 && !p.dead ? 'low' : ''}`}>
+    <div class={`survival ${p.hp <= 6 && !p.dead ? 'low' : ''} ${p.hunger ? 'fx-hunger' : ''} ${p.poison ? 'fx-poison' : ''}`}>
       <div class="pip-rows">
-        <Pips value={Math.max(0, p.hp)} max={SURVIVAL.maxHp} kind="heart" label={`Health ${p.hp}/20`} />
         <Pips value={p.food} max={SURVIVAL.maxFood} kind="food" label={`Food ${p.food}/20 (saturation ${Math.round(p.saturation / 10)})`} />
         {armor > 0 && <Pips value={armor} max={20} kind="armor" label={`Armor ${armor} (−${armor * 4}% damage)`} />}
+        <Pips value={Math.max(0, p.hp)} max={SURVIVAL.maxHp} kind="heart" label={`Health ${p.hp}/20`} />
       </div>
+      <span class="daytime" title={isDay(state.tick) ? 'Day: animals only on the plains' : 'Night: monsters are out'}>
+        {isDay(state.tick) ? '☀' : '☾'}
+      </span>
       <div class="xp" title={`${lv.into}/${lv.need} experience to level ${lv.level + 1}. Spend levels at an Enchanting Table.`}>
         <span class="xp-level">{lv.level}</span>
         <span class="xp-bar">
@@ -236,8 +247,19 @@ function SurvivalHud({ store, state }: { store: GameStore; state: GameState }) {
         </select>
         {p.eat && left === 0 && <span class="danger tiny">out!</span>}
       </label>
-      {p.food <= 6 && !p.eat && foods.length > 0 && <p class="danger tiny hud-warn">Hungry: pick a food to eat.</p>}
-      {p.food <= 0 && <p class="danger tiny hud-warn">Starving: half power until you eat.</p>}
     </div>
+  );
+}
+
+/** How long until the mob you're fighting hits you again (a creeper: until it blows). */
+function FightBar({ state }: { state: GameState }) {
+  const f = state.fight!;
+  const t = currentTarget(state, f.ctx);
+  if (!t?.hostile) return null;
+  const frac = 1 - f.timer / t.hostile.every;
+  return (
+    <span class={`fight-bar ${t.hostile.explode ? 'fuse' : ''}`} title={t.hostile.explode ? 'About to explode!' : `${t.name} attacks`}>
+      <span style={{ width: `${Math.round(frac * 100)}%` }} />
+    </span>
   );
 }

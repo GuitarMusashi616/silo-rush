@@ -25,3 +25,41 @@ export function dragged(e: DragEvent): string | null {
 export function dropped(e: DragEvent): string | null {
   return e.dataTransfer?.getData(DRAG_TYPE) || current;
 }
+
+/** Drag type for moving a machine card around the base. */
+export const MACHINE_TYPE = 'application/x-silo-machine';
+let moving: string | null = null;
+
+export function startMove(e: DragEvent, uid: number): void {
+  moving = String(uid);
+  e.dataTransfer?.setData(MACHINE_TYPE, moving);
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+}
+
+// Chrome sometimes loses a drop: when the page is busy re-rendering, the mouse
+// can come up before the browser has heard that the target accepted the drag
+// (or before a dragover reached it at all), and the drag just ends. So when a
+// drag ends without a drop, ask what's under the pointer whether it takes the
+// item and, if it does, deliver the drop ourselves.
+let gotDrop = false;
+if (typeof document !== 'undefined') {
+  document.addEventListener('dragstart', () => (gotDrop = false), true);
+  document.addEventListener('drop', () => (gotDrop = true), true);
+  document.addEventListener(
+    'dragend',
+    (e) => {
+      const at = !gotDrop && (e.clientX || e.clientY) ? document.elementFromPoint(e.clientX, e.clientY) : null;
+      if (at && (current || moving)) {
+        const dt = new DataTransfer();
+        if (current) dt.setData(DRAG_TYPE, current);
+        if (moving) dt.setData(MACHINE_TYPE, moving);
+        const init = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
+        const over = new DragEvent('dragover', init);
+        at.dispatchEvent(over);
+        if (over.defaultPrevented) at.dispatchEvent(new DragEvent('drop', init));
+      }
+      moving = null;
+    },
+    true,
+  );
+}

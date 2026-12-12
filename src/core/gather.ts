@@ -7,6 +7,8 @@ import { randInt, chance, weightedIndex } from './rng';
 import type { GameState, ToolSlot } from './state';
 import { addXp, enchantLevel, exhaust, hurt, maxUses, stash, unstash, wearOut } from './survival';
 import { SURVIVAL } from '../data/survival';
+import { ENCHANTS, bookId } from '../data/enchants';
+import { isDay } from './machines';
 import type { ContextId, GatherTarget, GatherZone, ItemId, Stack, ToolKind } from './types';
 
 const PAXEL_COVERS: readonly ToolKind[] = ['pickaxe', 'axe', 'shovel'];
@@ -55,16 +57,29 @@ export function isContextUnlocked(state: GameState, ctx: ContextId): boolean {
 
 export function zoneOf(state: GameState, ctx: ContextId): GatherZone {
   const c = getContext(ctx);
-  return c.zones.find((z) => z.id === state.gather[ctx].zone) ?? c.zones[0]!;
+  const z = c.zones.find((x) => x.id === state.gather[ctx].zone);
+  // A discovery that has closed sends you back to the first zone.
+  if (!z || (z.temporary && state.finds?.[ctx]?.zone !== z.id)) return c.zones[0]!;
+  return z;
+}
+
+/** The discovery open in a context, if any. */
+export function openFind(state: GameState, ctx: ContextId): { zone: GatherZone; left: number } | null {
+  const f = state.finds?.[ctx];
+  if (!f) return null;
+  const zone = getContext(ctx).zones.find((z) => z.id === f.zone);
+  return zone ? { zone, left: f.left.length } : null;
 }
 
 export function canEnterZone(state: GameState, ctx: ContextId, zone: GatherZone): boolean {
+  if (zone.temporary) return state.finds?.[ctx]?.zone === zone.id;
   if (zone.needs && (state.inv[zone.needs] ?? 0) <= 0) return false;
   return toolTier(state, getContext(ctx).tool) >= zone.minTier;
 }
 
 /** Why a zone is closed, for the UI and the blocked message. */
 export function zoneLock(state: GameState, ctx: ContextId, zone: GatherZone): string | null {
+  if (zone.temporary) return state.finds?.[ctx]?.zone === zone.id ? null : `${zone.name}: not found yet`;
   if (zone.needs && (state.inv[zone.needs] ?? 0) <= 0) return zone.needsHint ?? `Needs a ${getItem(zone.needs).name}`;
   const tool = getContext(ctx).tool;
   if (toolTier(state, tool) < zone.minTier) return `${zone.name} needs a better ${tool === 'rod' ? 'fishing rod' : tool}`;
@@ -77,7 +92,9 @@ function targetTool(ctx: ContextId, target: GatherTarget): ToolKind {
 
 /** Targets that can currently be rolled in a zone. */
 export function eligibleTargets(state: GameState, ctx: ContextId, zone: GatherZone): GatherTarget[] {
+  const day = isDay(state.tick);
   return zone.targets.filter((t) => {
+    if (t.time && (t.time === 'day') !== day) return false;
     if (toolTier(state, targetTool(ctx, t)) < t.minTier) return false;
     if (t.consumes && (state.inv[t.consumes.item] ?? 0) < t.consumes.n) return false;
     return true;
@@ -92,6 +109,14 @@ export function currentTarget(state: GameState, ctx: ContextId): GatherTarget | 
 
 function rollTarget(state: GameState, ctx: ContextId): GatherTarget | null {
   const zone = zoneOf(state, ctx);
+  if (zone.temporary) {
+    // A discovery runs through its targets in order.
+    const f = state.finds![ctx]!;
+    const target = zone.targets.find((t) => t.id === f.left[0]) ?? null;
+    state.gather[ctx].target = target?.id ?? null;
+    state.gather[ctx].progress = 0;
+    return target;
+  }
   const options = eligibleTargets(state, ctx, zone);
   const idx = weightedIndex(state, options.map((t) => t.weight));
   const target = idx >= 0 ? options[idx]! : null;
@@ -127,8 +152,8 @@ export function click(state: GameState, ctx: ContextId, events: GameEvent[]): vo
     state.gather[ctx] = { zone: getContext(ctx).zones[0]!.id, target: null, progress: 0 };
   }
   let target = currentTarget(state, ctx);
-  if (target) {
-    // Re-check: tool may have broken or the consumed item may be gone.
+  if (target && !zoneOf(state, ctx).temporary) {
+    // Re-check: tool may have broken, the consumed item may be gone, or the night may be over.
     const stillOk = eligibleTargets(state, ctx, zoneOf(state, ctx)).some((t) => t.id === target!.id);
     if (!stillOk) target = null;
   }
@@ -147,10 +172,13 @@ export function click(state: GameState, ctx: ContextId, events: GameEvent[]): vo
   // Sickness from chemical warheads, or an empty stomach, halves click power.
   const weak = state.effects.sick > 0 || state.player.food <= 0;
   g.progress += weak ? Math.max(1, power >> 1) : power;
-  // Mobs fight back. An Electric Bow keeps them at range: half as many hits land.
+  // Mobs fight back: your first swing starts the fight, and every swing risks a hit.
   if (target.hostile) {
-    const bow = activeTool(state, 'sword')?.item === 'electric_bow' && toolPower(state, 'sword') > BALANCE.handPower;
-    if (chance(state, bow ? target.hostile.chance >> 1 : target.hostile.chance)) {
+    const f = state.fight;
+    if (target.hostile.every > 0 && !(f && f.ctx === ctx && f.target === target.id)) {
+      state.fight = { ctx, target: target.id, timer: target.hostile.every, idle: 0 };
+    } else if (f) f.idle = 0;
+    if (chance(state, rangedChance(state, target.hostile.chance))) {
       hurt(state, target.hostile.damage, target.name, events);
       if (state.player.dead > 0) return;
     }
@@ -173,21 +201,91 @@ export function click(state: GameState, ctx: ContextId, events: GameEvent[]): vo
     // Fortune: vanilla multiplies ore drops by 1 to level + 1.
     if (fortune && n > 0) n *= Math.max(0, randInt(state, 0, fortune + 1) - 1) + 1;
     if (n > 0) {
-      const item = fire ? (COOKED[d.item] ?? d.item) : d.item;
+      let item = fire ? (COOKED[d.item] ?? d.item) : d.item;
+      if (item === 'enchanted_book') item = randomBook(state);
       add(state, item, n, events);
       drops.push({ item, n });
       state.stats.gathered += n;
     }
   }
   events.push({ type: 'gathered', ctx, target: target.id, drops });
+  if (state.fight?.ctx === ctx) state.fight = null;
   exhaust(state, SURVIVAL.exhaustFinish);
   if (target.xp) addXp(state, target.xp, events);
   damageTool(state, kind, events);
+  advanceFind(state, ctx, zone, events);
   rollTarget(state, ctx);
 }
 
+/** After a target is done: move a discovery along, or maybe stumble on one. */
+function advanceFind(state: GameState, ctx: ContextId, zone: GatherZone, events: GameEvent[]): void {
+  state.finds ??= {};
+  const f = state.finds[ctx];
+  if (zone.temporary && f && f.zone === zone.id) {
+    f.left.shift();
+    // Skip anything the tools can't break (an ore too hard for the pickaxe).
+    while (f.left.length) {
+      const next = zone.targets.find((t) => t.id === f.left[0]);
+      if (next && toolTier(state, targetTool(ctx, next)) >= next.minTier) break;
+      f.left.shift();
+    }
+    if (f.left.length === 0) {
+      delete state.finds[ctx];
+      state.gather[ctx] = { zone: f.from, target: null, progress: 0 };
+      events.push({ type: 'findCleared', ctx, zone: zone.id });
+    }
+    return;
+  }
+  if (f || !zone.discover) return;
+  for (const [id, perMille] of zone.discover) {
+    if (!chance(state, perMille)) continue;
+    const found = getContext(ctx).zones.find((z) => z.id === id);
+    if (!found?.temporary) continue;
+    state.finds[ctx] = { zone: id, from: zone.id, left: [...found.temporary] };
+    events.push({ type: 'discovered', ctx, zone: id });
+    return;
+  }
+}
+
+/** An Electric Bow keeps mobs at range: half as many of their hits land. */
+function rangedChance(state: GameState, perMille: number): number {
+  const bow = activeTool(state, 'sword')?.item === 'electric_bow' && toolPower(state, 'sword') > BALANCE.handPower;
+  return bow ? perMille >> 1 : perMille;
+}
+
+/** Every tick: the mob you're fighting hits you on its own timer, until it dies or you walk away. */
+export function stepFight(state: GameState, events: GameEvent[]): void {
+  const f = state.fight;
+  if (!f) return;
+  const g = state.gather[f.ctx];
+  const target = currentTarget(state, f.ctx);
+  if (state.player.dead > 0 || !target?.hostile || g.target !== f.target || ++f.idle > 200) {
+    state.fight = null;
+    return;
+  }
+  if (--f.timer > 0) return;
+  f.timer = target.hostile.every;
+  if (target.hostile.explode) {
+    // It goes off: you take the blast and it's gone, drops and all.
+    state.fight = null;
+    g.target = null;
+    g.progress = 0;
+    events.push({ type: 'exploded', ctx: f.ctx, target: target.id });
+    hurt(state, target.hostile.damage, target.name, events);
+    if (zoneOf(state, f.ctx).temporary) advanceFind(state, f.ctx, zoneOf(state, f.ctx), events);
+    return;
+  }
+  if (chance(state, rangedChance(state, 1000))) hurt(state, target.hostile.damage, target.name, events);
+}
+
+/** A random enchanted book from loot: any enchantment, weighted like the table, at any level. */
+function randomBook(state: GameState): ItemId {
+  const e = ENCHANTS[weightedIndex(state, ENCHANTS.map((x) => x.weight))]!;
+  return bookId(e.id, randInt(state, 1, e.max));
+}
+
 /** What Fire Aspect turns animal drops into. */
-const COOKED: Record<string, string> = { raw_beef: 'steak', raw_chicken: 'cooked_chicken', fish: 'cooked_fish' };
+const COOKED: Record<string, string> = { raw_beef: 'steak', raw_chicken: 'cooked_chicken', raw_porkchop: 'cooked_porkchop', fish: 'cooked_fish' };
 
 function damageTool(state: GameState, kind: ToolKind, events: GameEvent[]): void {
   const slotKind = activeKind(state, kind);
