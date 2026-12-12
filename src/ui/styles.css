@@ -1889,20 +1889,6 @@ button.link {
   background: linear-gradient(90deg, #6ad82a, #b8f04a);
   transition: width 0.2s;
 }
-.eat-pick {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.eat-pick select {
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 2px 4px;
-  font-size: 12px;
-  max-width: 170px;
-}
 .hud-warn {
   width: 100%;
   margin: 0;
@@ -2606,4 +2592,104 @@ button.link {
   border-radius: 5px;
   padding: 2px 4px;
   font-size: 12px;
+}
+
+/* ── Food slot (what you eat when hungry) ────────────────────────────── */
+.food-wrap {
+  position: relative;
+}
+.food-slot,
+.food-opt {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #121418;
+  border: 1px solid #5a4a2a;
+  border-radius: 7px;
+  cursor: pointer;
+  color: var(--text);
+}
+.food-slot:hover,
+.food-slot[aria-expanded='true'],
+.food-slot.over {
+  border-color: var(--accent);
+}
+.food-slot.none {
+  border-style: dashed;
+  border-color: #4a5262;
+}
+.food-none {
+  font-size: 18px;
+  opacity: 0.6;
+}
+.food-slot.out {
+  border-color: var(--bad);
+  box-shadow: inset 0 0 8px #f0503a55;
+}
+.food-slot.out .food-count {
+  color: var(--bad);
+}
+.food-count {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  font-size: 10px;
+  font-weight: 700;
+  text-shadow: 0 0 2px #000, 0 0 2px #000;
+}
+.food-gain {
+  position: absolute;
+  left: -4px;
+  top: -6px;
+  padding: 0 3px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  color: #2a1a08;
+  background: #e8a84a;
+  border-radius: 6px;
+}
+.food-slot.fx-ate {
+  animation: bite 0.45s ease-out;
+}
+@keyframes bite {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(0.82) rotate(-6deg);
+    border-color: #e8a84a;
+  }
+  60% {
+    transform: scale(1.08) rotate(3deg);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.food-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: repeat(4, 38px);
+  gap: 8px 6px;
+  padding: 10px 8px 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.food-opt.chosen {
+  border-color: var(--ok);
+}
+.food-opt.off {
+  color: var(--muted);
+  border-style: dashed;
+  border-color: #4a5262;
 }

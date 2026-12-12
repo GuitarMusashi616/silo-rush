@@ -40,6 +40,8 @@ interface Song {
   bassPattern: number[];
   /** How busy the melody is, 0–1. */
   density: number;
+  /** A plucked mallet lead on the beat, instead of a held tone. */
+  pluck?: boolean;
   seed: number;
 }
 
@@ -58,6 +60,7 @@ export const SONGS: Song[] = [
     arp: 'sine',
     bass: 'triangle',
     drums: 'soft',
+    pluck: true,
     arpPattern: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
     bassPattern: [0, -1, -1, -1, -1, -1, -1, -1, 4, -1, -1, -1, -1, -1, -1, -1],
     density: 0.45,
@@ -73,6 +76,7 @@ export const SONGS: Song[] = [
     arp: 'square',
     bass: 'sawtooth',
     drums: 'drive',
+    pluck: true,
     arpPattern: [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0],
     bassPattern: [0, -1, 0, -1, -1, 0, -1, 4, 0, -1, 0, -1, -1, 0, 7, -1],
     density: 0.6,
@@ -127,11 +131,40 @@ interface Note {
   midi: number;
 }
 
+/** One-bar rhythms on the eighth-note grid, for the plucked lead. */
+const RHYTHMS = [
+  [0, 4, 8, 12],
+  [0, 2, 4, 8, 12],
+  [0, 4, 6, 8, 12],
+  [0, 4, 8, 10, 12],
+  [0, 6, 8, 12],
+  [0, 8, 12],
+  [0, 4, 8],
+];
+
+/** A melody locked to the beat: chord tones on beats, steps between them, phrases ending on the root. */
+function onBeat(song: Song, r: () => number, bar: number, bars: number): Note[] {
+  const deg = song.chords[bar % bars]!;
+  const end = bar % 4 === 3;
+  const steps = end ? [0, 8] : RHYTHMS[Math.floor(r() * RHYTHMS.length)]!;
+  let last = deg + 7 + [0, 2, 4][Math.floor(r() * 3)]!;
+  return steps.map((step, i) => {
+    if (i > 0) {
+      const strong = step % 4 === 0;
+      last = strong ? deg + 7 + [0, 2, 4][Math.floor(r() * 3)]! : last + (r() < 0.5 ? -1 : 1);
+    }
+    if (end && i === steps.length - 1) last = deg + 7;
+    const len = (steps[i + 1] ?? 16) - step;
+    return { step, len, midi: degree(song, Math.max(deg + 4, Math.min(deg + 12, last))) };
+  });
+}
+
 /** Write a song's melody: an A section, a variation, a B section, then A again. */
 function compose(song: Song): Note[] {
   const r = rng(song.seed);
   const bars = song.chords.length;
   const motif = (bar: number): Note[] => {
+    if (song.pluck) return onBeat(song, r, bar, bars);
     const deg = song.chords[bar % bars]!;
     const notes: Note[] = [];
     let step = 0;
@@ -318,7 +351,9 @@ class AudioEngine {
     }
     // Melody.
     for (const n of this.melody) {
-      if (n.step === step) this.voice(hz(n.midi), t, sixteenth * n.len * 0.95, song.lead, song.lead === 'sine' ? 0.09 : 0.05, 0.01, 0.15, this.musicBus, 3000);
+      if (n.step !== step) continue;
+      if (song.pluck) this.pluck(hz(n.midi), t);
+      else this.voice(hz(n.midi), t, sixteenth * n.len * 0.95, song.lead, song.lead === 'sine' ? 0.09 : 0.05, 0.01, 0.15, this.musicBus, 3000);
     }
   }
 
@@ -368,6 +403,34 @@ class AudioEngine {
     src.connect(f).connect(g).connect(bus);
     src.start(t, Math.random() * 0.5);
     src.stop(t + dur + 0.05);
+  }
+
+  /** A soft mallet: instant attack, a quick decay, and a filter that closes as it rings. */
+  private pluck(freq: number, t: number): void {
+    const ctx = this.ctx!;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(3200, t);
+    f.frequency.exponentialRampToValueAtTime(700, t + 0.3);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.11, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+    f.connect(g).connect(this.musicBus);
+    for (const [mult, type, level] of [
+      [1, 'triangle', 1],
+      [2, 'sine', 0.35],
+      [4, 'sine', 0.08],
+    ] as const) {
+      const osc = ctx.createOscillator();
+      const lv = ctx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq * mult;
+      lv.gain.value = level;
+      osc.connect(lv).connect(f);
+      osc.start(t);
+      osc.stop(t + 0.6);
+    }
   }
 
   private kick(t: number, gain: number): void {

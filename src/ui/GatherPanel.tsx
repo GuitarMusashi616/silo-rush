@@ -10,7 +10,8 @@ import { SURVIVAL } from '../data/survival';
 import type { ContextId, GatherTarget } from '../core/types';
 import { Bar, Icon, Panel, TIER_NAMES, toolNeed } from './common';
 import { TRADES, VILLAGERS } from '../data/trades';
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { dragged, dropped } from './drag';
 import { targetSvg } from './icons';
 import type { GameStore } from './store';
 
@@ -268,9 +269,6 @@ function SurvivalHud({ store, state }: { store: GameStore; state: GameState }) {
   const p = state.player;
   const lv = levelInfo(p.xp);
   const armor = armorPoints(state);
-  const foods = Object.entries(state.inv).filter(([id, n]) => n > 0 && ITEMS.get(id)?.food);
-  const eating = p.eat ? ITEMS.get(p.eat) : null;
-  const left = p.eat ? (state.inv[p.eat] ?? 0) : 0;
   return (
     <div class={`survival ${p.hp <= 6 && !p.dead ? 'low' : ''} ${p.hunger ? 'fx-hunger' : ''} ${p.poison ? 'fx-poison' : ''}`}>
       <div class="pip-rows">
@@ -287,22 +285,108 @@ function SurvivalHud({ store, state }: { store: GameStore; state: GameState }) {
           <span style={{ width: `${(lv.into / lv.need) * 100}%` }} />
         </span>
       </div>
-      <label class="eat-pick" title="Eaten automatically when you get hungry. Mining, chopping and fighting make you hungry; resting doesn't.">
-        <span class="muted tiny">Eats</span>
-        <select
-          value={p.eat ?? ''}
-          onChange={(e) => store.dispatch({ t: 'food', item: (e.currentTarget as HTMLSelectElement).value || null })}
-        >
-          <option value="">Nothing</option>
-          {p.eat && !foods.some(([id]) => id === p.eat) && <option value={p.eat}>{eating?.name} (none left)</option>}
-          {foods.map(([id, n]) => (
-            <option key={id} value={id}>
-              {getItem(id).name} ×{n} (+{ITEMS.get(id)!.food!.hunger})
-            </option>
-          ))}
-        </select>
-        {p.eat && left === 0 && <span class="danger tiny">out!</span>}
-      </label>
+      <FoodSlot store={store} state={state} />
+    </div>
+  );
+}
+
+/**
+ * What you eat when hungry: the food's icon with how many are left and how
+ * much each one fills. Click to choose another (or none), or drop a food on it.
+ */
+function FoodSlot({ store, state }: { store: GameStore; state: GameState }) {
+  const p = state.player;
+  const [open, setOpen] = useState(false);
+  const [over, setOver] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  const foods = Object.entries(state.inv)
+    .filter(([id, n]) => n > 0 && ITEMS.get(id)?.food)
+    .sort((a, b) => ITEMS.get(b[0])!.food!.hunger - ITEMS.get(a[0])!.food!.hunger || getItem(a[0]).name.localeCompare(getItem(b[0]).name));
+  const left = p.eat ? (state.inv[p.eat] ?? 0) : 0;
+  const food = p.eat ? ITEMS.get(p.eat)?.food : undefined;
+  const pick = (item: string | null) => {
+    store.dispatch({ t: 'food', item });
+    setOpen(false);
+  };
+  const isFood = (item: string | null) => !!item && !!ITEMS.get(item)?.food;
+  const label = p.eat
+    ? `Eating ${getItem(p.eat).name} when hungry: ${left} left, each fills ${(food?.hunger ?? 0) / 2} 🍗`
+    : 'Not eating anything: pick a food';
+  return (
+    <div class="food-wrap" ref={ref}>
+      <button
+        class={`food-slot ${p.eat ? '' : 'none'} ${p.eat && left === 0 ? 'out' : ''} ${over ? 'over' : ''}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title={label}
+        onClick={() => setOpen(!open)}
+        onDragOver={(e) => {
+          if (!isFood(dragged(e))) return;
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          setOver(false);
+          const item = dropped(e);
+          if (!isFood(item)) return;
+          e.preventDefault();
+          pick(item);
+        }}
+      >
+        {p.eat ? (
+          <>
+            <Icon item={p.eat} size={24} title="" />
+            <span class="food-count">{left}</span>
+            <span class="food-gain">+{(food?.hunger ?? 0) / 2}</span>
+          </>
+        ) : (
+          <span class="food-none" aria-hidden="true">
+            🍽
+          </span>
+        )}
+      </button>
+      {open && (
+        <div class="food-pop" role="menu">
+          {foods.map(([id, n]) => {
+            const f = ITEMS.get(id)!.food!;
+            return (
+              <button
+                key={id}
+                role="menuitem"
+                class={`food-opt ${id === p.eat ? 'chosen' : ''}`}
+                aria-label={`${getItem(id).name} ×${n}, fills ${f.hunger / 2}`}
+                title={`${getItem(id).name}: fills ${f.hunger / 2} 🍗${f.effect ? ' (may make you sick)' : ''}`}
+                onClick={() => pick(id)}
+              >
+                <Icon item={id} size={24} title="" />
+                <span class="food-count">{n}</span>
+                <span class="food-gain">+{f.hunger / 2}</span>
+              </button>
+            );
+          })}
+          {foods.length === 0 && <span class="muted tiny">No food in storage.</span>}
+          {p.eat && (
+            <button role="menuitem" class="food-opt off" aria-label="Eat nothing" title="Stop eating automatically" onClick={() => pick(null)}>
+              ✕
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

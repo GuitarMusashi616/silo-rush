@@ -232,6 +232,9 @@ function handle(events: GameEvent[]): void {
       case 'biomeFound':
         toast(`🧭 New biome: ${zoneName(e.ctx, e.zone)}! It stays on the map.`, 'split');
         break;
+      case 'ate':
+        pulse('.food-slot', 'fx-ate');
+        break;
       case 'findCleared':
         toast(`${zoneName(e.ctx, e.zone)} cleared out.`, 'good');
         break;

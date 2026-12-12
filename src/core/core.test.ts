@@ -804,3 +804,37 @@ describe('old saves', () => {
     expect(s.biomes!['woodcutting:desert']).toBe(true);
   });
 });
+
+describe('fair auto-feed', () => {
+  it('shares scarce coal between furnaces instead of filling the first', () => {
+    const s = createState(70);
+    add(s, 'furnace', 3);
+    add(s, 'sand', 30);
+    add(s, 'coal', 6);
+    for (let i = 0; i < 3; i++) applyAction(s, { t: 'place', item: 'furnace' });
+    for (const m of s.machines) applyAction(s, { t: 'load', uid: m.uid, item: 'sand', n: 10 });
+    s.inv['coal'] = 0;
+    for (const m of s.machines) applyAction(s, { t: 'feed', uid: m.uid, port: 'fuel', item: 'coal' });
+    s.inv['coal'] = 6;
+    step(s);
+    const held = s.machines.map((m) => (m.fuel?.n ?? 0) + (m.burnLeft > 0 ? 1 : 0));
+    expect(held).toEqual([2, 2, 2]);
+  });
+
+  it('crates only get what the machines leave', () => {
+    const s = createState(71);
+    add(s, 'furnace', 1);
+    add(s, 'crate', 1);
+    add(s, 'sand', 10);
+    applyAction(s, { t: 'place', item: 'furnace' });
+    applyAction(s, { t: 'place', item: 'crate' });
+    const [f, c] = s.machines.map((m) => m.uid);
+    s.inv['sand'] = 0;
+    applyAction(s, { t: 'feed', uid: c!, port: 'store', item: 'sand' });
+    applyAction(s, { t: 'feed', uid: f!, port: 'in0', item: 'sand' });
+    s.inv['sand'] = 10;
+    step(s);
+    expect(s.machines[0]!.lanes[0]!.queue?.n ?? 0).toBeGreaterThanOrEqual(9);
+    expect(s.machines[1]!.input).toBeNull();
+  });
+});

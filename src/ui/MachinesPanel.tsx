@@ -457,7 +457,16 @@ function MachineCard({ store, state, m, focus }: { store: GameStore; state: Game
       {quick.length > 0 && (
         <div class="load-row">
           {quick.map(({ id, n, slot }) => (
-            <button key={id} class="load-btn" title={`${getItem(id).name} (${slot})`} onClick={() => loadAll(id)}>
+            <button
+              key={id}
+              class="load-btn"
+              title={`${getItem(id).name} (${slot}) · right-click: load one`}
+              onClick={() => loadAll(id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                store.dispatch({ t: 'load', uid: m.uid, item: id, n: 1 });
+              }}
+            >
               <Icon item={id} size={18} title="" />
               <span class="count">{fmt(n)}</span>
             </button>

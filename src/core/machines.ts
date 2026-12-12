@@ -350,7 +350,7 @@ export function setFeed(state: GameState, uid: number, port: PortId, item: ItemI
   const kind = portKind(port);
   if (slotFor(m, item) !== (kind === 'store' && getMachine(m.item)!.kind === 'enchanter' ? 'input' : kind)) return;
   m.feeds[port] = item;
-  feedPort(state, m, getMachine(m.item)!, port, item, events, true);
+  feedPort(state, m, getMachine(m.item)!, port, item, events);
 }
 
 function portKind(port: PortId): Port {
@@ -387,50 +387,107 @@ export function opTime(def: MachineDef, m: MachineInstance): number {
 
 // ── Auto-feed ───────────────────────────────────────────────────────────────
 
-/**
- * Top a port up from storage once it's half empty (or right away when asked),
- * so it isn't reloaded one item at a time.
- */
-function feedPort(state: GameState, m: MachineInstance, def: MachineDef, port: PortId, item: ItemId, events: GameEvent[], now = false): void {
-  if ((state.inv[item] ?? 0) <= 0) return;
-  if (port === 'infuse') {
-    const inf = getItem(item).infuse;
-    if (!inf) return;
-    const amount = m.infuse?.type === inf.type ? m.infuse.amount : m.infuse ? -1 : 0;
-    if (amount < 0) return; // holds another infuse type: let it run out first
-    // Keep a small buffer, not a full tank, so one machine doesn't drain storage.
-    const want = Math.min(BALANCE.infuseCapacity, BALANCE.feedInfuse);
-    if (!now && amount > want / 2) return;
-    const n = Math.floor((want - amount) / inf.amount);
-    if (n > 0) loadMachine(state, m.uid, item, n, events, 'infuse');
-    return;
-  }
-  if (port === 'fuel') {
-    if (m.fuel && m.fuel.item !== item) return;
-    const n = m.fuel?.n ?? 0;
-    if (!now && n > BALANCE.feedFuel / 2) return;
-    if (n < BALANCE.feedFuel) loadMachine(state, m.uid, item, BALANCE.feedFuel - n, events, 'fuel');
-    return;
-  }
-  if (port === 'store') {
-    if (m.input && m.input.item !== item) return;
-    const n = m.input?.n ?? 0;
-    const cap = portCap(def);
-    if (!now && n > cap / 2) return;
-    loadMachine(state, m.uid, item, cap - n, events, getMachine(m.item)!.kind === 'enchanter' ? 'input' : 'store');
-    return;
-  }
-  const i = laneIndex(port);
-  const l = m.lanes[i];
-  if (!l) return;
-  if (l.queue && l.queue.item !== item) return; // something came in from a side: let it finish
-  const n = l.queue?.n ?? 0;
-  if (!now && n > BALANCE.feedInput / 2) return;
-  if (n < BALANCE.feedInput) loadMachine(state, m.uid, item, BALANCE.feedInput - n, events, 'input', i);
+/** Where an auto-fed port stands: how full it is and how much more it takes. */
+interface FeedSlot {
+  m: MachineInstance;
+  port: PortId;
+  /** Items in it now (infuse counted in items of `item`). */
+  have: number;
+  /** Items it holds when topped up. */
+  target: number;
+  /** Ready for a refill (half empty or less). */
+  low: boolean;
+  /** Crates and hoppers only get what the machines don't need. */
+  storage: boolean;
 }
 
-function autoFeed(state: GameState, m: MachineInstance, def: MachineDef, events: GameEvent[]): void {
-  for (const [port, item] of Object.entries(m.feeds) as Array<[PortId, ItemId]>) feedPort(state, m, def, port, item, events);
+function feedSlot(m: MachineInstance, def: MachineDef, port: PortId, item: ItemId): FeedSlot | null {
+  const at = (have: number, target: number, storage = false): FeedSlot | null =>
+    target > 0 ? { m, port, have, target, low: have <= target / 2, storage } : null;
+  if (port === 'infuse') {
+    const inf = getItem(item).infuse;
+    if (!inf || (m.infuse && m.infuse.type !== inf.type)) return null; // let another type run out first
+    // A small buffer, not a full tank, so one machine doesn't drain storage.
+    const want = Math.min(BALANCE.infuseCapacity, BALANCE.feedInfuse);
+    return at(Math.floor((m.infuse?.amount ?? 0) / inf.amount), Math.floor(want / inf.amount));
+  }
+  if (port === 'fuel') {
+    if (m.fuel && m.fuel.item !== item) return null;
+    return at(m.fuel?.n ?? 0, BALANCE.feedFuel);
+  }
+  if (port === 'store') {
+    if (m.input && m.input.item !== item) return null;
+    return at(m.input?.n ?? 0, portCap(def), def.kind !== 'enchanter');
+  }
+  const l = m.lanes[laneIndex(port)];
+  if (!l || (l.queue && l.queue.item !== item)) return null; // something came in from a side: let it finish
+  return at(l.queue?.n ?? 0, BALANCE.feedInput);
+}
+
+function fill(state: GameState, slot: FeedSlot, item: ItemId, n: number, events: GameEvent[]): void {
+  if (n <= 0) return;
+  const { m, port } = slot;
+  const kind = portKind(port);
+  if (kind === 'infuse') {
+    loadMachine(state, m.uid, item, n, events, 'infuse');
+  } else if (kind === 'store') {
+    loadMachine(state, m.uid, item, n, events, getMachine(m.item)!.kind === 'enchanter' ? 'input' : 'store');
+  } else if (kind === 'fuel') {
+    loadMachine(state, m.uid, item, n, events, 'fuel');
+  } else {
+    loadMachine(state, m.uid, item, n, events, 'input', laneIndex(port));
+  }
+}
+
+/** Fill one port right away (when auto-feed is switched on). */
+function feedPort(state: GameState, m: MachineInstance, def: MachineDef, port: PortId, item: ItemId, events: GameEvent[]): void {
+  const slot = feedSlot(m, def, port, item);
+  if (slot) fill(state, slot, item, Math.min(state.inv[item] ?? 0, slot.target - slot.have), events);
+}
+
+/**
+ * Auto-feed for the whole base, once a tick. When any slot fed with an item is
+ * half empty, every slot fed with that item shares what's in storage: the
+ * emptiest (by how much it holds when full) gets the next one, so when an
+ * item runs short all the machines keep going on a little rather than some
+ * running full while others stop. Crates and hoppers get only the leftovers.
+ */
+function distributeFeeds(state: GameState, events: GameEvent[]): void {
+  let groups: Map<ItemId, FeedSlot[]> | null = null;
+  for (const m of state.machines) {
+    for (const port in m.feeds) {
+      const item = m.feeds[port as PortId]!;
+      if ((state.inv[item] ?? 0) <= 0) continue;
+      const slot = feedSlot(m, MACHINES.get(m.item)!, port as PortId, item);
+      if (!slot) continue;
+      groups ??= new Map();
+      const list = groups.get(item);
+      if (list) list.push(slot);
+      else groups.set(item, [slot]);
+    }
+  }
+  if (!groups) return;
+  for (const [item, slots] of groups) {
+    if (!slots.some((x) => x.low)) continue;
+    let left = state.inv[item] ?? 0;
+    const give = slots.map(() => 0);
+    while (left > 0) {
+      let best = -1;
+      let bestKey = Infinity;
+      slots.forEach((x, i) => {
+        if (x.have + give[i]! >= x.target) return;
+        const key = (x.storage ? 1 : 0) + (x.have + give[i]!) / x.target;
+        if (key < bestKey) {
+          bestKey = key;
+          best = i;
+        }
+      });
+      if (best < 0) break;
+      give[best]!++;
+      left--;
+    }
+    slots.forEach((x, i) => fill(state, x, item, give[i]!, events));
+  }
 }
 
 // ── Moving items between neighbours ─────────────────────────────────────────
@@ -577,6 +634,7 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
   const grid = state.power;
   let capacity = 0;
   let generated = 0;
+  distributeFeeds(state, events);
 
   // 1. Generators produce power.
   for (const m of state.machines) {
@@ -584,7 +642,6 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
     if (def.kind === 'storage') capacity += def.capacity ?? 0;
     if (def.kind !== 'generator') continue;
     capacity += def.capacity ?? 0;
-    autoFeed(state, m, def, events);
     let out = 0;
     switch (def.genKind) {
       case 'burn':
@@ -628,10 +685,7 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
   }
   for (const m of state.machines) {
     const def = MACHINES.get(m.item)!;
-    if (def.kind === 'hopper' || def.kind === 'crate') {
-      autoFeed(state, m, def, events);
-      continue;
-    }
+    if (def.kind === 'hopper' || def.kind === 'crate') continue;
     if (def.kind === 'defense') {
       if (offline) {
         m.status = 'offline';
@@ -654,7 +708,6 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
       m.status = 'offline';
       continue;
     }
-    autoFeed(state, m, def, events);
     startLanes(m, def);
     const working = m.lanes.filter((s) => s.item !== null).length;
     if (working === 0) {
