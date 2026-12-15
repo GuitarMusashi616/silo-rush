@@ -1341,8 +1341,6 @@ button.silo-slot {
   padding: 0;
   display: grid;
   gap: 2px;
-  max-height: 420px;
-  overflow-y: auto;
 }
 .book-row {
   display: flex;
@@ -2694,20 +2692,37 @@ button.link {
   border-color: #4a5262;
 }
 
-.book-switch, .batch {
+.book-switch {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.book-switch {
   position: sticky;
   top: 0;
   background: var(--bg);
   z-index: 4;
 }
 .book-switch button { flex: 1; padding: 9px; font-weight: 700; }
-.book-item { scroll-margin-top: 44px; }
-.batch { margin: 8px 0; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+@media (min-width: 1101px) { .col-right { scrollbar-gutter: stable; } }
+/* Results keep their own scroll position when a different detail tree opens. */
+.book-results {
+  height: clamp(130px, 35dvh, 420px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  padding: 1px;
+}
+.book-item {
+  margin: 8px 0 0;
+  max-height: max(190px, calc(65dvh - 270px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+.book-item > * { flex-shrink: 0; }
+.book-item select { max-width: 100%; }
+.book-item .tree li.done > .tree-row { opacity: 1; }
+.book-item .tree-row .btn { flex: none; }
+.book-item .need:empty { display: none; }
 .tree-row { flex-wrap: wrap; min-height: 28px; }
 .tree ul { padding-left: 8px; margin-left: 4px; }
 .tree .link { overflow-wrap: anywhere; }
@@ -2770,7 +2785,9 @@ button.link {
 .mobile :is(.tabs,.book-tabs,.goal-strip,.zones) { flex-wrap: nowrap; overflow-x: auto; }
 .mobile :is(.tab,.chip,.goal-pill) { white-space: nowrap; flex-shrink: 0; }
 .mobile .book-switch { margin-bottom: 6px; }
-.mobile .book-list { max-height: none; }
+.mobile .book-results { height: clamp(116px, 26dvh, 300px); }
+.mobile .book-item { max-height: max(176px, calc(74dvh - 338px)); }
+.mobile .book-tabs .inv-tab { min-width: 36px; height: 36px; }
 .mobile .book-filters { flex-wrap: wrap; }
 .mobile .search { font-size: 16px; min-width: 0; max-width: 100%; }
 .mobile .tree ul { padding-left: 4px; margin-left: 2px; }

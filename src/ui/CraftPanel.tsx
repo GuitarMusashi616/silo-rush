@@ -133,11 +133,12 @@ function ctxTool(ctx: string): string {
   return { mining: 'pickaxe', woodcutting: 'axe', hunting: 'sword', fishing: 'rod', nether: 'pickaxe' }[ctx] ?? 'tool';
 }
 
-function TreeNode({ node, state, store, depth, onSelect }: { node: ReqNode; state: GameState; store: GameStore; depth: number; onSelect: (i: string) => void }) {
+function TreeNode({ node, state, store, depth, onSelect, repeat = false }: { repeat?: boolean; node: ReqNode; state: GameState; store: GameStore; depth: number; onSelect: (i: string) => void }) {
   const [open, setOpen] = useState(depth < 2);
   const done = node.missing <= 0;
   const recipe = node.via.kind === 'craft' ? node.via.recipe : null;
   const check = recipe ? checkCraft(state, recipe) : null;
+  const times = repeat ? 1 : recipe && check ? Math.min(check.max, Math.ceil(node.missing / recipe.out.n)) : 0;
   return (
     <li class={done ? 'done' : ''}>
       <div class="tree-row">
@@ -151,23 +152,25 @@ function TreeNode({ node, state, store, depth, onSelect }: { node: ReqNode; stat
         <button class="link" onClick={() => onSelect(node.item)}>
           <Icon item={node.item} size={18} /> {getItem(node.item).name}
         </button>
-        <span class={`have ${done ? 'ok' : ''}`}>
+        {(!repeat || depth > 0) && <span class={`have ${done ? 'ok' : ''}`}>
           {fmt(node.have)}/{fmt(node.need)}
-        </span>
-        {!done && <span class={`via via-${node.via.kind}`}>{viaText(node)}</span>}
-        {!done && recipe && check && check.max > 0 && (
+        </span>}
+        {!done && !(repeat && recipe) && <span class={`via via-${node.via.kind}`}>{viaText(node)}</span>}
+        {recipe && check && (repeat || (!done && check.max > 0)) && (
           <button
             class="btn tiny primary"
-            onClick={(e) => store.dispatch({ t: 'craft', recipe: recipe.id, times: (e as MouseEvent).shiftKey ? check.max : Math.min(check.max, Math.ceil(node.missing / recipe.out.n)) })}
+            disabled={!check.max}
+            title={check.blocker ?? `Craft ${recipe.out.n} ${getItem(node.item).name} · Shift-click for all`}
+            onClick={(e) => store.dispatch({ t: 'craft', recipe: recipe.id, times: e.shiftKey ? check.max : times })}
           >
-            Craft ×{Math.min(check.max, Math.ceil(node.missing / recipe.out.n))}
+            Craft{times > 1 ? ` ×${times}` : ''}
           </button>
         )}
       </div>
       {open && !done && node.children.length > 0 && (
         <ul>
           {node.children.map((c, i) => (
-            <TreeNode key={`${c.item}-${i}`} node={c} state={state} store={store} depth={depth + 1} onSelect={onSelect} />
+            <TreeNode key={`${c.item}-${i}`} node={c} state={state} store={store} depth={depth + 1} repeat={repeat} onSelect={onSelect} />
           ))}
         </ul>
       )}
@@ -420,6 +423,11 @@ const BOOK_TABS: BookTab[] = [
   { id: 'other', label: 'Parts & other', test: (e) => !SPECIFIC_TABS.some((t) => t.test(e)) },
 ];
 
+const TAB_ICONS: Record<string, string> = {
+  all: '▦', bookmarks: '★', vanilla: '▣', tools: '⛏', mekanism: '🏭',
+  processing: '🔥', missiles: '🚀', defense: '🛡', other: '⚙',
+};
+
 const PAGE = 40;
 
 export function RecipeBook({
@@ -446,6 +454,10 @@ export function RecipeBook({
   const [q, setQ] = useState('');
   const [onlyCraftable, setOnlyCraftable] = useState(true);
   const [limit, setLimit] = useState(PAGE);
+  const results = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (results.current) results.current.scrollTop = 0;
+  }, [tab, q, onlyCraftable, usesOf]);
   const marks = useBookmarks();
   // Following an ingredient keeps a trail so you can jump back.
   const [history, setHistory] = useState<string[]>([]);
@@ -504,10 +516,11 @@ export function RecipeBook({
 
   return (
     <Panel title="Recipe book" class="book" extra={<span class="muted small">{ENTRIES.length} recipes</span>}>
-      <div class="book-tabs" role="tablist" aria-label="Recipe groups">
+      <div class="inv-tabs book-tabs" role="tablist" aria-label="Recipe groups">
         {tabs.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} class={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => pickTab(t.id)}>
-            {t.label} <span class="muted tiny">{tabEntries.get(t.id)!.length}</span>
+          <button key={t.id} role="tab" aria-selected={tab === t.id} class={`inv-tab ${tab === t.id ? 'active' : ''}`}
+            aria-label={t.label} title={`${t.label} (${tabEntries.get(t.id)!.length})`} onClick={() => pickTab(t.id)}>
+            {TAB_ICONS[t.id]}
           </button>
         ))}
       </div>
@@ -528,6 +541,43 @@ export function RecipeBook({
           Craftable now
         </label>
       </div>
+      {usesOf && (
+        <div class="uses-banner">
+          <span>
+            Recipes that use <Icon item={usesOf} size={18} /> <b>{getItem(usesOf).name}</b> ({tabEntries.get('all')!.length})
+          </span>
+          <button class="btn tiny" onClick={() => setUsesOf(null)}>
+            Show all recipes
+          </button>
+        </div>
+      )}
+      <div class="book-results" ref={results}>
+        <ul class="book-list">
+          {shown.slice(0, limit).map((e) => (
+            <BookRow key={e.key} e={e} store={store} state={state} active={e.out === selected && (!route || route === e.key)} onSelect={item => {
+              setRoute(e.key);
+              onSelect(item);
+            }} marked={marks.has(e.key)} />
+          ))}
+        </ul>
+        {shown.length === 0 && onlyCraftable && (
+          <p class="muted small">
+            Nothing {tab === 'all' && !q && !usesOf ? '' : 'here '}can be crafted from what's in storage.{' '}
+            <button class="link" onClick={() => setOnlyCraftable(false)}>
+              Show all recipes
+            </button>
+          </p>
+        )}
+        {shown.length === 0 && !onlyCraftable && tab === 'bookmarks' && !usesOf && !q && (
+          <p class="muted small">No bookmarks yet. Click ☆ on any recipe to keep it here.</p>
+        )}
+        {shown.length === 0 && !onlyCraftable && (tab !== 'bookmarks' || usesOf || q) && <p class="muted small">{usesOf ? `Nothing uses ${getItem(usesOf).name}${tab !== 'all' ? ' in this tab' : ''}.` : 'No recipes match.'}</p>}
+        {shown.length > limit && (
+          <button class="btn tiny" onClick={() => setLimit(limit + PAGE * 2)}>
+            Show more ({shown.length - limit} left)
+          </button>
+        )}
+      </div>
       {selected && ITEMS.has(selected) && (
         <ItemDetail
           store={store}
@@ -542,42 +592,6 @@ export function RecipeBook({
           onBack={back}
           onUses={setUsesOf}
         />
-      )}
-      {usesOf && (
-        <div class="uses-banner">
-          <span>
-            Recipes that use <Icon item={usesOf} size={18} /> <b>{getItem(usesOf).name}</b> ({tabEntries.get('all')!.length})
-          </span>
-          <button class="btn tiny" onClick={() => setUsesOf(null)}>
-            Show all recipes
-          </button>
-        </div>
-      )}
-      <ul class="book-list">
-        {shown.slice(0, limit).map((e) => (
-          <BookRow key={e.key} e={e} store={store} state={state} active={e.out === selected && (!route || route === e.key)} onSelect={item => {
-            setRoute(e.key);
-            onSelect(item);
-            requestAnimationFrame(() => document.querySelector('.book-item')?.scrollIntoView({ block: 'nearest' }));
-          }} marked={marks.has(e.key)} />
-        ))}
-      </ul>
-      {shown.length === 0 && onlyCraftable && (
-        <p class="muted small">
-          Nothing {tab === 'all' && !q && !usesOf ? '' : 'here '}can be crafted from what's in storage.{' '}
-          <button class="link" onClick={() => setOnlyCraftable(false)}>
-            Show all recipes
-          </button>
-        </p>
-      )}
-      {shown.length === 0 && !onlyCraftable && tab === 'bookmarks' && !usesOf && !q && (
-        <p class="muted small">No bookmarks yet. Click ☆ on any recipe to keep it here.</p>
-      )}
-      {shown.length === 0 && !onlyCraftable && (tab !== 'bookmarks' || usesOf || q) && <p class="muted small">{usesOf ? `Nothing uses ${getItem(usesOf).name}${tab !== 'all' ? ' in this tab' : ''}.` : 'No recipes match.'}</p>}
-      {shown.length > limit && (
-        <button class="btn tiny" onClick={() => setLimit(limit + PAGE * 2)}>
-          Show more ({shown.length - limit} left)
-        </button>
       )}
     </Panel>
   );
@@ -680,12 +694,11 @@ function ItemDetail({
   const item = getItem(id);
   const routes = ENTRIES.filter(e => e.out === id);
   const entry = routes.find(e => e.key === route) ?? routes[0];
-  const [batches, setBatches] = useState(1);
   const tree = useMemo(() => {
     if (!entry) return null;
     return recipeTree(state, entry.kind === 'craft' ? { kind: 'craft', recipe: entry.recipe }
-      : { kind: 'process', recipe: entry.recipe, machines: machinesFor(entry.recipe.process) }, batches);
-  }, [entry, batches, store.version]);
+      : { kind: 'process', recipe: entry.recipe, machines: machinesFor(entry.recipe.process) }, 1);
+  }, [entry, store.version]);
   const sources = sourcesFor(id);
   const usedIn = [...new Set(ENTRIES.filter((e) => e.inputs.includes(id)).map((e) => e.out))];
   const [showInfo, setShowInfo] = useState(infoOpen);
@@ -707,6 +720,7 @@ function ItemDetail({
             {item.tool ? ` · ${item.tool.durability} uses, power ${item.tool.power}` : ''} · have {fmt(state.inv[item.id] ?? 0)}
           </div>
         </div>
+        {entry && <Star entryKey={entry.key} marked={marks.has(entry.key)} name={item.name} />}
         {hasInfo && (
           <button
             class={`info-btn ${showInfo ? 'active' : ''}`}
@@ -724,6 +738,18 @@ function ItemDetail({
           ✕
         </button>
       </div>
+      {routes.length > 1 && <select class="search" aria-label="Recipe variant" value={entry?.key} onChange={e => setRoute(e.currentTarget.value)}>
+        {routes.map(r => <option key={r.key} value={r.key}>{r.kind === 'craft' ? 'Craft' : PROCESS_VERB[r.recipe.process]} · {r.inputs.map(i => getItem(i).name).join(', ')}</option>)}
+      </select>}
+      {entry && tree && <>
+        <ul class="tree"><TreeNode repeat key={entry.key} node={tree} state={state} store={store} depth={0} onSelect={onGo} /></ul>
+        {entry.kind === 'craft' ? <>
+          <p class="need small">{checkCraft(state, entry.recipe).blocker}</p>
+          {entry.recipe.note && <p class="muted tiny">{entry.recipe.note}</p>}
+        </> : <p class="muted small">{machinesFor(entry.recipe.process).map(m => getItem(m).name).join(' / ')}
+          {entry.recipe.infuse && ` · ${entry.recipe.infuse.amount} ${entry.recipe.infuse.type} from ${infuseFrom(entry.recipe.infuse.type)}`}
+        </p>}
+      </>}
       {showInfo && hasInfo && (
         <div class="info-box">
           {info.about && <p class="small">{info.about}</p>}
@@ -739,25 +765,6 @@ function ItemDetail({
           )}
         </div>
       )}
-      {routes.length > 1 && <select class="search" aria-label="Recipe variant" value={entry?.key} onChange={e => setRoute(e.currentTarget.value)}>
-        {routes.map(r => <option key={r.key} value={r.key}>{r.kind === 'craft' ? 'Craft' : PROCESS_VERB[r.recipe.process]} · {r.inputs.map(i => getItem(i).name).join(', ')}</option>)}
-      </select>}
-      {entry && tree && <>
-        <div class="batch">
-          <Star entryKey={entry.key} marked={marks.has(entry.key)} name={item.name} />
-          <button class="btn" disabled={batches === 1} onClick={() => setBatches(batches - 1)}>−</button>
-          <span>{batches} × {entry.recipe.out.n} = {tree.need}</span>
-          <button class="btn" onClick={() => setBatches(batches + 1)}>+</button>
-          {entry.kind === 'craft' && <button class="btn small" onClick={() => setBatches(Math.max(1, checkCraft(state, entry.recipe).max))}>Max</button>}
-        </div>
-        <ul class="tree"><TreeNode key={entry.key} node={tree} state={state} store={store} depth={0} onSelect={onGo} /></ul>
-        {entry.kind === 'craft' ? <>
-          <p class="need small">{checkCraft(state, entry.recipe).blocker}</p>
-          {entry.recipe.note && <p class="muted tiny">{entry.recipe.note}</p>}
-        </> : <p class="muted small">{machinesFor(entry.recipe.process).map(m => getItem(m).name).join(' / ')}
-          {entry.recipe.infuse && ` · ${entry.recipe.infuse.amount * batches} ${entry.recipe.infuse.type} from ${infuseFrom(entry.recipe.infuse.type)}`}
-        </p>}
-      </>}
       {sources.length > 0 && (
         <div class="book-sources">
           <span class="muted small">Found in:</span>

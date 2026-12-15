@@ -101,15 +101,18 @@ function shape(d: ItemDef): string {
 }
 
 function toolShape(d: ItemDef, head: string, dark: string): string {
-  const handle = `<path d="M4 29L25 5" stroke="#412918" stroke-width="5"/><path d="M4 29L25 5" stroke="#bd8547" stroke-width="2.8"/>`;
+  // Match the rod and sword grips, with the same one-unit material outline.
+  const handle = `<path d="M6 27L23 7" stroke="#7a5230" stroke-width="3" stroke-linecap="round"/>`;
+  const blade = (path: string) => `${handle}<path d="${path}" fill="${head}" stroke="${dark}" stroke-linejoin="round"/>`;
   switch (d.tool?.kind) {
     case 'pickaxe':
+      return blade('M5 5Q16 2 23 9Q29 15 28 26L23 17L15 9Z');
     case 'paxel':
-      return `${handle}<path d="M3 4Q15 0 24 8Q31 15 29 28L22 16L15 10Z" fill="${head}" stroke="${dark}" stroke-width="1.5"/><path d="M7 4Q23 3 28 20" fill="none" stroke="#fff" opacity=".55"/>`;
+      return blade('M5 5Q16 2 23 9L29 16L22 21L19 14L14 9Z');
     case 'axe':
-      return `${handle}<path d="M6 3Q13 6 19 4L28 12L23 17L17 13L11 19Q4 14 6 3Z" fill="${head}" stroke="${dark}" stroke-width="1.5"/><path d="M7 5Q6 13 12 17" fill="none" stroke="#fff" stroke-width="2" opacity=".7"/>`;
+      return blade('M11 4Q16 7 20 5L27 11L23 15L18 12Q17 16 12 19Q6 14 7 8Z');
     case 'shovel':
-      return `<path d="M7 27 L19 13" stroke="#7a5230" stroke-width="3" stroke-linecap="round"/><path d="M17 11 Q21 3 28 4 Q29 11 21 15 Z" fill="${head}" stroke="${dark}" stroke-width="1"/>`;
+      return blade('M17 11Q21 3 28 4Q29 11 21 15Z');
     case 'sword':
       return `<path d="M25 4 L28 4 L28 7 L13 22 L10 19 Z" fill="${head}" stroke="${dark}" stroke-width="1"/><path d="M8 18 L14 24" stroke="#5a3a20" stroke-width="3"/><path d="M5 27 L10 22" stroke="#7a5230" stroke-width="3" stroke-linecap="round"/>`;
     case 'rod':
