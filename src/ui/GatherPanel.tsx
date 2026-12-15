@@ -23,7 +23,19 @@ const CONTEXT_ICONS: Record<ContextId, string> = {
   nether: '🔥',
 };
 
-export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; state: GameState; ctx: ContextId; setCtx: (c: ContextId) => void }) {
+export function GatherPanel({ mobile, store, state, ctx, setCtx }: { mobile: boolean; store: GameStore; state: GameState; ctx: ContextId; setCtx: (c: ContextId) => void }) {
+  const hold = useRef(0);
+  const release = () => {
+    clearInterval(hold.current);
+    hold.current = 0;
+  };
+  useEffect(() => {
+    window.addEventListener('blur', release);
+    return () => {
+      release();
+      window.removeEventListener('blur', release);
+    };
+  }, [ctx]);
   const context = getContext(ctx);
   const zone = zoneOf(state, ctx);
   const g = state.gather[ctx];
@@ -54,7 +66,7 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
               title={open ? `${c.name} (key ${i + 1})` : c.lockedHint}
               onClick={() => setCtx(c.id)}
             >
-              <span aria-hidden="true">{open ? CONTEXT_ICONS[c.id] : '🔒'}</span> {c.name}
+              <span aria-hidden="true">{!open ? '🔒' : c.id === 'mining' ? <Icon item="stone_pickaxe" size={16}/> : CONTEXT_ICONS[c.id]}</span> {c.name}
               {state.finds?.[c.id] && <span class="find-dot" aria-label="discovery" />}
             </button>
           );
@@ -102,6 +114,15 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
           <button
             class={`target ${state.player.dead ? 'dead' : ''}`}
             data-gather-target
+            onPointerDown={e => {
+              if (!mobile || !e.isPrimary) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              release();
+              hold.current = window.setInterval(() => store.dispatch({ t: 'click', ctx }), 100);
+            }}
+            onLostPointerCapture={release}
+            onPointerCancel={release}
+            onContextMenu={e => { if (mobile) e.preventDefault(); }}
             onClick={() => store.dispatch({ t: 'click', ctx })}
             aria-label={`Gather ${target?.name ?? ''}`}
           >
@@ -120,7 +141,7 @@ export function GatherPanel({ store, state, ctx, setCtx }: { store: GameStore; s
             {target && <Bar value={g.progress} max={target.hardness} kind="hit" label={`${g.progress}/${target.hardness}`} />}
           </button>
           <p class="hint muted">
-            Hold Space to keep clicking · power {toolPower(state, toolKind)} per click
+            {mobile ? 'Touch and hold to gather' : 'Hold Space to keep clicking'} · power {toolPower(state, toolKind)} per click
             {target?.hostile && (
               <span class="danger">
                 {' '}

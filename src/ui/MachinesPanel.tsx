@@ -1,3 +1,4 @@
+import { createPortal } from 'preact/compat';
 import { BALANCE } from '../data/balance';
 import { getItem } from '../data/items';
 import { getMachine, MACHINES } from '../data/machines';
@@ -5,7 +6,7 @@ import { MACHINE_RECIPE_BY_ID } from '../core/crafting';
 import { findRecipe, infuseSources, isDay, portCap, slotFor, type Port } from '../core/machines';
 import type { GameState, MachineInstance, PortId, Side } from '../core/state';
 import type { MachineDef } from '../core/types';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { Bar, Icon, Panel } from './common';
 import { dragged, dropped, endDrag, MACHINE_TYPE, startDrag, startMove } from './drag';
@@ -79,10 +80,30 @@ function SlotMenu({
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const position = () => {
+      const anchor = ref.current!.getBoundingClientRect();
+      const menu = popup.current!;
+      const left = Math.min(anchor.left, innerWidth - menu.offsetWidth - 8);
+      const below = anchor.bottom + 4;
+      const top = below + menu.offsetHeight < innerHeight ? below : anchor.top - menu.offsetHeight - 4;
+      menu.style.left = Math.max(8, left) + 'px';
+      menu.style.top = Math.max(8, top) + 'px';
+    };
+    position();
+    window.addEventListener('scroll', position, true);
+    window.addEventListener('resize', position);
+    return () => {
+      window.removeEventListener('scroll', position, true);
+      window.removeEventListener('resize', position);
+    };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+      if (!popup.current?.contains(e.target as Node) && !ref.current?.contains(e.target as Node)) setOpen(false);
     };
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     document.addEventListener('pointerdown', close);
@@ -110,8 +131,8 @@ function SlotMenu({
       <button class={`slot-btn ${open ? 'active' : ''} ${feed ? 'fed' : ''}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         {children}
       </button>
-      {open && (
-        <div class="slot-pop" role="menu">
+      {open && createPortal(
+        <div ref={popup} style={{ "--port": colorOf(port) }} class="slot-pop" role="menu">
           {canFeed && (
             <label class="feed-toggle">
               <input
@@ -154,7 +175,7 @@ function SlotMenu({
               ⏏ Take out
             </button>
           )}
-        </div>
+        </div>, document.body
       )}
     </span>
   );
@@ -186,7 +207,7 @@ const STATUS: Record<MachineInstance['status'], [string, string]> = {
   standby: ['Grid full', 'idle'],
 };
 
-export function MachinesPanel({ store, state, focus }: { store: GameStore; state: GameState; focus: Set<string> }) {
+export function MachinesPanel({ mobile, store, state, focus }: { mobile: boolean; store: GameStore; state: GameState; focus: Set<string> }) {
   const placeable = Object.entries(state.inv).filter(([id, n]) => n > 0 && MACHINES.has(id));
   const [over, setOver] = useState(false);
   // Dropping a machine (from Storage) anywhere else in the base puts it in the first free cell.
@@ -238,7 +259,8 @@ export function MachinesPanel({ store, state, focus }: { store: GameStore; state
         <div class="machine-grid" style={{ gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))` }}>
           {Array.from({ length: cells }, (_, pos) => {
             const m = byPos.get(pos);
-            return m ? <MachineCard key={m.uid} store={store} state={state} m={m} focus={focus} /> : <EmptyCell key={`e${pos}`} store={store} pos={pos} />;
+            if (mobile && !m) return null;
+            return m ? <MachineCard positions={mobile ? cells : 0} key={m.uid} store={store} state={state} m={m} focus={focus} /> : <EmptyCell key={`e${pos}`} store={store} pos={pos} />;
           })}
         </div>
       </div>
@@ -350,7 +372,7 @@ function SideTabs({ m }: { m: MachineInstance }) {
   );
 }
 
-function MachineCard({ store, state, m, focus }: { store: GameStore; state: GameState; m: MachineInstance; focus: Set<string> }) {
+function MachineCard({ positions, store, state, m, focus }: { positions: number; store: GameStore; state: GameState; m: MachineInstance; focus: Set<string> }) {
   const def = getMachine(m.item)!;
   const [label, tone] = STATUS[m.status];
   const [drop, setDrop] = useState<'' | 'ok' | 'half' | 'bad' | 'before'>('');
@@ -408,6 +430,13 @@ function MachineCard({ store, state, m, focus }: { store: GameStore; state: Game
       }}
     >
       <SideTabs m={m} />
+      {positions > 0 && <label class="small">Position <select aria-label={`Move ${getItem(m.item).name}`} value={m.pos}
+        onChange={e => store.dispatch({ t: 'move', uid: m.uid, at: Number(e.currentTarget.value) })}>
+        {Array.from({ length: positions }, (_, pos) => {
+          const other = state.machines.find(machine => machine.pos === pos && machine !== m);
+          return <option key={pos} value={pos}>Row {1 + Math.floor(pos / COLS)} · Col {1 + pos % COLS}{other ? ' · swap ' + getItem(other.item).name : ''}</option>;
+        })}
+      </select></label>}
       <header class="machine-head">
         <span
           class="grip"

@@ -101,13 +101,13 @@ function shape(d: ItemDef): string {
 }
 
 function toolShape(d: ItemDef, head: string, dark: string): string {
-  const handle = `<path d="M9 27 L22 10" stroke="#7a5230" stroke-width="3" stroke-linecap="round"/>`;
+  const handle = `<path d="M4 29L25 5" stroke="#412918" stroke-width="5"/><path d="M4 29L25 5" stroke="#bd8547" stroke-width="2.8"/>`;
   switch (d.tool?.kind) {
     case 'pickaxe':
     case 'paxel':
-      return `${handle}<path d="M8 9 Q19 2 28 12 L25 13 Q19 7 10 11 Z" fill="${head}" stroke="${dark}" stroke-width="1"/>`;
+      return `${handle}<path d="M3 4Q15 0 24 8Q31 15 29 28L22 16L15 10Z" fill="${head}" stroke="${dark}" stroke-width="1.5"/><path d="M7 4Q23 3 28 20" fill="none" stroke="#fff" opacity=".55"/>`;
     case 'axe':
-      return `${handle}<path d="M17 5 L26 6 L27 15 L21 13 Z" fill="${head}" stroke="${dark}" stroke-width="1"/>`;
+      return `${handle}<path d="M6 3Q13 6 19 4L28 12L23 17L17 13L11 19Q4 14 6 3Z" fill="${head}" stroke="${dark}" stroke-width="1.5"/><path d="M7 5Q6 13 12 17" fill="none" stroke="#fff" stroke-width="2" opacity=".7"/>`;
     case 'shovel':
       return `<path d="M7 27 L19 13" stroke="#7a5230" stroke-width="3" stroke-linecap="round"/><path d="M17 11 Q21 3 28 4 Q29 11 21 15 Z" fill="${head}" stroke="${dark}" stroke-width="1"/>`;
     case 'sword':

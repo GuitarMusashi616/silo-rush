@@ -116,18 +116,22 @@ function BattleMap({ store, match, state }: { store: GameStore; match: Match; st
   const missiles = visibleMissiles(match, 0);
   const rival = match.players[1]!;
   return (
-    <svg class="battlemap" viewBox="0 0 600 110" role="img" aria-label="Battle map: your base on the left, the rival on the right">
+    <svg class="battlemap" viewBox="0 -32 600 164" role="img" aria-label="Battle map: your base on the left, the rival on the right">
       <defs>
         <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#0d1220" />
-          <stop offset="1" stop-color="#1b2232" />
+          <stop offset="0" stop-color="#081228" />
+          <stop offset="1" stop-color="#524568" />
         </linearGradient>
       </defs>
-      <rect x="0" y="0" width="600" height="110" fill="url(#sky)" rx="6" />
+      <rect x="0" y="-32" width="600" height="164" fill="url(#sky)" rx="6" />
+      {Array.from({length: 52}, (_,i) => <circle key={i} cx={i * 139 % 600} cy={i * 71 % 90 - 29} r={i % 3 ? .65 : 1.1} fill="#c5dcff" opacity=".65" />)}
+      <circle cx="398" cy="7" r="13" fill="#ffdba3" opacity=".9" />
+      <path d="M0 81L90 36 163 80 218 53 257 70 348 30 438 76 520 45 600 76V94H0Z" fill="#2c3051"/>
+      <path d="M0 86L136 63 230 88 302 64 397 84 460 58 600 86V95H0Z" fill="#151f35"/>
       {radar && <rect x={XL} y="4" width={radarW} height={GROUND - 4} fill="#3ad86a" opacity="0.07" />}
       {radar && <line x1={XL + radarW} y1="6" x2={XL + radarW} y2={GROUND} stroke="#3ad86a" stroke-dasharray="3 3" opacity="0.5" />}
       {hasEmp && <rect x={XL} y="4" width={empW} height={GROUND - 4} fill={empReady ? '#3ad8f0' : '#3a6a7a'} opacity={empReady ? 0.16 : 0.08} />}
-      <rect x="0" y={GROUND} width="600" height={110 - GROUND} fill="#2a2418" />
+      <rect x="0" y={GROUND} width="600" height={132 - GROUND} fill="#101827" stroke="#46536a" />
       <Base x={XL} p={state} color="#f0a020" />
       <Base x={XR} p={rival} color="#d8402a" />
       {radar && (
@@ -135,7 +139,7 @@ function BattleMap({ store, match, state }: { store: GameStore; match: Match; st
           radar {COMBAT.radarRange}
         </text>
       )}
-      <text x="300" y="106" text-anchor="middle" font-size="8" fill="#8d94a3">
+      <text x="300" y="116" text-anchor="middle" font-size="12" fill="#a4b9d8">
         {fmt(match.distance)} blocks
       </text>
       {missiles.map((m) => {
@@ -166,15 +170,47 @@ function BattleMap({ store, match, state }: { store: GameStore; match: Match; st
   );
 }
 
+function Gantry({ s }: { s: Silo }) {
+  const trim = ['','#ffad4b','#5edcff','#d193ff'][s.tier];
+  const ammo = s.missile && getItem(s.missile);
+  const accent = ammo ? ammo.accent ?? ammo.color : '#8995a5';
+  return <g>
+    <path d="M-26 0V-7H26V0Z M-19 -7V-43H-13V-7Z" fill="#42516b" stroke="#a2b2c6"/>
+    <path d="M-16 -40H-6M-16 -25H-6M-24 -4H24" stroke={trim} stroke-width="3"/>
+    {s.tier >= 2 && <path d="M14 -7V-51H20V-7M-22 -7L-16 -52H-10" stroke={trim} stroke-width="3" fill="none"/>}
+    {s.tier === 3 && <path d="M-28 -8V-35L-18 -58H-10M28 -8V-35L18 -58H10" fill="none" stroke={trim} stroke-width="5"/>}
+    {ammo && <g class="round" key={s.missile}>
+      <title>{ammo.name}</title>
+      <path d="M-6 -9V-39L0 -52L6 -39V-9Z" fill="#dae6ef"/>
+      <path d="M-6 -39L0 -52L6 -39Z M-6 -24L-12 -9H-6ZM6 -24L12 -9H6ZM-6 -37H6V-32H-6Z" fill={accent}/>
+      <text x="0" y="-22" font-size="8" font-weight="900" text-anchor="middle" fill="#172031">{ammo.name.slice(0,2).toUpperCase()}</text>
+      <rect x="-6" y="-18" width="12" height="5" fill={accent}/>
+    </g>}
+  </g>;
+}
+
 function Base({ x, p, color }: { x: number; p: GameState; color: string }) {
-  return (
-    <g>
-      {p.shield.up && <path d={`M${x - 24} ${GROUND} A24 24 0 0 1 ${x + 24} ${GROUND}`} fill="#5ae0ff" opacity="0.18" stroke="#5ae0ff" />}
-      <rect x={x - 12} y={GROUND - 14} width="24" height="14" fill="#3a3f4a" stroke={color} />
-      <rect x={x - 3} y={GROUND - 24} width="6" height="10" fill={color} />
-      {p.silos.length > 0 && <path d={`M${x + 14} ${GROUND} L${x + 14} ${GROUND - 18} L${x + 17} ${GROUND - 24} L${x + 20} ${GROUND - 18} L${x + 20} ${GROUND}`} fill="#ccc" />}
+  const dir = x === XL ? 1 : -1;
+  const has = (id: string) => p.machines.some(m => m.item === id);
+  const stock = [...new Set(p.machines.map(m => m.item))].sort((a,b) => Number(b.includes('cube')) - Number(a.includes('cube')));
+  return <g transform={`translate(${x} ${GROUND})`}>
+    <g transform={`scale(${dir} 1)`}>
+      <path d="M-67 0V-19H-58V-30H-31V-16H-20V0Z" fill="#26374b" stroke="#8595ab"/>
+      <path d="M-62 -12H-26M-55 -24H-36" stroke={color} stroke-width="4" stroke-dasharray="6 3"/>
+      {has('radar_station') && <g stroke={hasRadar(p) ? '#68ffa9' : '#8995aa'} stroke-width="2" fill="none">
+        <path d="M-47 -30V-42M-61 -48Q-50 -31 -35 -54ZM-48 -44L-43 -57"/>
+        <path d="M-35 -64Q-25 -60 -26 -51M-36 -58Q-31 -56 -32 -52"/>
+      </g>}
+      {has('emp_tower') && <g stroke="#79eaff" fill="none" stroke-width="2">
+        <path d="M28 0L35 -45L42 0M27 -30H43M29 -36H41"/>
+        <circle cx="35" cy="-46" r="5" fill="#cffaff"/>
+      </g>}
+      {p.shield.capacity > 0 && <path d="M-76 0A76 76 0 0 1 76 0" fill="#54dbff" fill-opacity={p.shield.up ? .14 : 0} stroke={p.shield.up ? '#69edff' : '#677a90'} stroke-width="2" stroke-dasharray={p.shield.up ? 'none' : '4 5'}/>}
     </g>
-  );
+    {p.silos[0] && <g transform="scale(.78)"><Gantry s={p.silos.find(s => s.missile) ?? p.silos[0]}/></g>}
+    {stock.slice(0,7).map((id,i) => <foreignObject key={id} x={dir * (i*26-57)-12} y="6" width="25" height="26"><Icon item={id} size={24}/></foreignObject>)}
+    {stock.length > 7 && <text x={dir*128} y="24" fill="#ddd" text-anchor="middle">+{stock.length-7}</text>}
+  </g>;
 }
 
 function Effects({ state }: { state: GameState }) {
@@ -280,12 +316,12 @@ function SiloCard({ store, state, match, s }: { store: GameStore; state: GameSta
             title={`Unload ${getItem(s.missile).name} back to storage`}
             onClick={() => store.dispatch({ t: 'disarm', uid: s.uid })}
           >
-            <Icon item={s.missile} size={34} />
+            <svg viewBox="-32 -64 64 68"><Gantry s={s}/></svg>
             <span class="unload-hint" aria-hidden="true">⏏</span>
           </button>
         ) : (
           <div class="silo-slot">
-            <span class="muted tiny">empty</span>
+            <svg viewBox="-32 -64 64 68"><Gantry s={s}/></svg>
           </div>
         )}
         <div class="silo-info">
@@ -317,9 +353,9 @@ function SiloCard({ store, state, match, s }: { store: GameStore; state: GameSta
       {ammo.length > 0 && (
         <div class="load-row">
           <span class="muted small">Load:</span>
-          {ammo.slice(0, 8).map(([id, n]) => (
+          {ammo.map(([id, n]) => (
             <button key={id} class="load-btn" title={`Load ${getItem(id).name}`} onClick={() => store.dispatch({ t: 'arm', uid: s.uid, item: id })}>
-              <Icon item={id} size={18} />
+              <Icon item={id} size={22} />
               <span class="count">{n}</span>
             </button>
           ))}

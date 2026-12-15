@@ -55,6 +55,7 @@ export class GameStore {
   }
 
   dispatch(action: Action): GameEvent[] {
+    if (this.paused) return [];
     const events = matchApply(this.match, 0, action);
     this.emit(events);
     return events;
@@ -118,6 +119,7 @@ export class GameStore {
       // The stone pickaxe goal became the wooden pickaxe goal: anyone past it is past this too.
       for (const p of s.players) {
         upgradeState(p);
+        if (p.splits.iron_pick !== undefined) p.splits.stone_pick ??= p.splits.iron_pick;
         const old = p.splits['stone_pick'];
         if (old !== undefined && p.splits['wood_pick'] === undefined) p.splits['wood_pick'] = old;
       }

@@ -85,12 +85,11 @@ function procScore(r: MachineRecipe): number {
  * Requirement tree. `pool` tracks inventory as it gets "reserved" by earlier
  * branches, so two branches don't both count the same 3 iron ingots.
  */
-export function requirementTree(state: GameState, item: ItemId, need: number, depth = 0, path: ItemId[] = [], pool?: Map<ItemId, number>): ReqNode {
+export function requirementTree(state: GameState, item: ItemId, need: number, depth = 0, path: ItemId[] = [], pool?: Map<ItemId, number>, via = bestVia(item)): ReqNode {
   const avail = pool ?? new Map(Object.entries(state.inv));
   const have = Math.min(need, avail.get(item) ?? 0);
   avail.set(item, (avail.get(item) ?? 0) - have);
   const missing = need - have;
-  const via = bestVia(item);
   const node: ReqNode = { item, need, have, missing, via, children: [] };
   if (missing <= 0 || depth > 12 || path.includes(item)) return node;
   const nextPath = [...path, item];
@@ -107,6 +106,14 @@ export function requirementTree(state: GameState, item: ItemId, need: number, de
     node.children.push(requirementTree(state, via.recipe.in.item, via.recipe.in.n * batches, depth + 1, nextPath, avail));
   }
   return node;
+}
+
+/** Book quantities count new batches. Existing output cannot satisfy the request. */
+export function recipeTree(state: GameState, via: Extract<Via, { kind: 'craft' | 'process' }>, batches: number): ReqNode {
+  const { item, n } = via.recipe.out;
+  const pool = new Map(Object.entries(state.inv));
+  pool.delete(item);
+  return requirementTree(state, item, batches * n, 0, [], pool, via);
 }
 
 /** Deepest unmet leaf on the first unmet branch: what to work on right now. */

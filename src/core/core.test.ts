@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkCraft, gridPattern, matchGrid, RECIPE_BY_ID, RECIPES_FOR } from './crafting';
 import { applyAction, step } from './game';
 import { add } from './inventory';
-import { nextStep, requirementTree } from './planner';
+import { nextStep, recipeTree, requirementTree } from './planner';
 import { createState, upgradeState, type GameState } from './state';
 import { toolPower } from './gather';
 import { armorPoints, enchantOffers, levelInfo, reduceDamage, xpForLevel } from './survival';
@@ -185,6 +185,17 @@ describe('machines and power', () => {
 });
 
 describe('planner', () => {
+  it('plans new batches without spending stored output or changing goal progress', () => {
+    const state = createState(12);
+    state.inv.planks = 12;
+    state.inv.log = 1;
+    const recipe = RECIPES_FOR.get('planks')![0]!;
+    const plan = recipeTree(state, { kind: 'craft', recipe }, 3);
+    expect(plan.missing).toBe(12);
+    expect(plan.children[0]).toMatchObject({ item: 'log', need: 3, missing: 2 });
+    expect(requirementTree(state, 'planks', 12).missing).toBe(0);
+  });
+
   it('points at the bottleneck for a crafting table', () => {
     const s = createState(12);
     const tree = requirementTree(s, 'crafting_table', 1);

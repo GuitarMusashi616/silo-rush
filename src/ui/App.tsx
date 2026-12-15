@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { CONTEXTS } from '../data/gathering';
 import { GOALS } from '../data/goals';
 import { requirementTree, type ReqNode } from '../core/planner';
@@ -18,7 +18,9 @@ import { useStore, type GameStore } from './store';
 import { GameOverDialog, NewGameDialog } from './Dialogs';
 import { WarRoom } from './WarRoom';
 
-/** Clicks per second while Space is held: about as fast as quick tapping. */
+const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const views = ['Gather', 'Storage', 'Base', 'War', 'Book'] as const;
 const HOLD_CLICKS_PER_SECOND = 10;
 
 export function App({ store }: { store: GameStore }) {
@@ -27,12 +29,21 @@ export function App({ store }: { store: GameStore }) {
   const [pinned, setPinned] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [usesOf, setUsesOf] = useState<string | null>(null);
+  const [view, setView] = useState<typeof views[number]>('Gather');
+  const [goals, setGoals] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const openBook = () => {
+    setGoals(false);
+    if (mobile) setView('Book');
+    requestAnimationFrame(() => document.querySelector('.book')?.scrollIntoView({ block: 'start' }));
+  };
   const showUses = (item: string) => {
+    openBook();
     setSelected(item);
     setUsesOf(item);
-    requestAnimationFrame(() => document.querySelector('.book')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   };
   const showRecipes = (item: string | null) => {
+    openBook();
     setSelected(item);
     setUsesOf(null);
   };
@@ -42,10 +53,17 @@ export function App({ store }: { store: GameStore }) {
   useEffect(() => initFx(store), [store]);
   useEffect(() => initAudio(store), [store]);
 
-  // The clock stops while choosing a match.
+  useLayoutEffect(() => {
+    store.paused = setup || settings;
+  }, [store, setup, settings]);
+
   useEffect(() => {
-    store.paused = setup;
-  }, [store, setup]);
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.repeat && !setup && store.match.winner === null && !document.querySelector('.slot-pop')) setSettings(v => !v);
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [setup, store]);
 
   useEffect(
     () =>
@@ -122,7 +140,7 @@ export function App({ store }: { store: GameStore }) {
   const age = goal?.age ?? 'Endgame';
 
   return (
-    <div class="app">
+    <div class={mobile ? "app mobile" : "app"} data-view={view}>
       <header class="topbar">
         <h1>
           SILO<span>RUSH</span>
@@ -132,30 +150,45 @@ export function App({ store }: { store: GameStore }) {
           ⏱ {fmtTime(state.tick)}
         </span>
         <span class="spacer" />
-        <AudioControls />
-        <button
-          class="btn small"
-          onClick={() => setSetup(true)}
-        >
-          New game
-        </button>
+        <button class="btn small" onClick={() => setSettings(true)}>⚙ Menu</button>
       </header>
       <main class="columns">
         <div class="col col-left">
-          <GatherPanel store={store} state={state} ctx={ctx} setCtx={setCtx} />
+          <GatherPanel mobile={mobile} store={store} state={state} ctx={ctx} setCtx={setCtx} />
           <Inventory store={store} state={state} onSelect={showRecipes} onUses={showUses} />
         </div>
         <div class="col col-mid">
           <WarRoom store={store} state={state} />
-          <MachinesPanel store={store} state={state} focus={focus} />
-          <Workbench store={store} state={state} last={lastCraft} />
+          <MachinesPanel mobile={mobile} store={store} state={state} focus={focus} />
+          {!mobile && <Workbench store={store} state={state} last={lastCraft} />}
         </div>
         <div class="col col-right">
-          <GoalsPanel store={store} state={state} pinned={pinned} setPinned={setPinned} onSelect={showRecipes} />
-          <RecipeBook store={store} state={state} selected={selected} onSelect={setSelected} usesOf={usesOf} setUsesOf={setUsesOf} focus={focus} />
+          <nav class="book-switch">
+            <button class={goals ? 'tab' : 'tab active'} onClick={() => setGoals(false)}>Recipes</button>
+            <button class={goals ? 'tab active' : 'tab'} onClick={() => setGoals(true)}>Goals · {GOALS.filter(g => state.splits[g.id] !== undefined).length}/{GOALS.length}</button>
+          </nav>
+          {goals && <GoalsPanel store={store} state={state} pinned={pinned} setPinned={setPinned} onSelect={showRecipes} />}
+          <div hidden={goals}>
+            <RecipeBook store={store} state={state} selected={selected} onSelect={setSelected} usesOf={usesOf} setUsesOf={setUsesOf} focus={focus} />
+            {mobile && <Workbench store={store} state={state} last={lastCraft} />}
+          </div>
         </div>
       </main>
       <StatusBar state={state} />
+      {mobile && <nav class="view-nav" aria-label="Game views">
+        {views.map(v => <button key={v} aria-pressed={v === view} onClick={() => { setView(v); document.querySelector(".columns")?.scrollTo(0, 0); }}>{v}</button>)}
+      </nav>}
+      {settings && <div class="modal-backdrop">
+        <div class="modal settings" role="dialog" aria-modal="true" aria-label="Settings">
+          <h2>Paused</h2>
+          <h3>Sound & music</h3>
+          <AudioControls />
+          <div class="modal-actions">
+            <button class="btn" onClick={() => { setSettings(false); setSetup(true); }}>New game</button>
+            <button class="btn primary" autoFocus onClick={() => setSettings(false)}>Resume</button>
+          </div>
+        </div>
+      </div>}
       {setup && (
         <NewGameDialog
           initial={store.options()}
@@ -163,6 +196,8 @@ export function App({ store }: { store: GameStore }) {
           onStart={(o) => {
             if (store.match.tick > 0 && store.match.winner === null && !confirm('Abandon the current match?')) return;
             store.newGame(o);
+            setView('Gather');
+            setPinned(null);
             setLastCraft(null);
             setSetup(false);
           }}
