@@ -2797,6 +2797,8 @@ button.link {
 .mobile .machine select { max-width: 78%; min-height: 36px; background: var(--bg); color: var(--text); }
 .mobile .machine-grid:empty::before { content: 'Craft a machine in the book to place it here.'; color: var(--muted); }
 body:has(.mobile) .slot-pop button { min-height: 40px; }
+body:has(.mobile) .slot-pop .one { min-width: 40px; }
+.mobile :is(.lane-in,.fuel-slot) { height: 40px; }
 
 /* ── Online play ─────────────────────────────────────────────────────── */
 .online-link { width: 100%; justify-content: center; padding: 10px; margin-top: 8px; }

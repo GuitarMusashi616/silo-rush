@@ -19,7 +19,8 @@ missile launchers, and flatten the rival's base before it flattens yours.
   Craft. Click an ingredient in a recipe to jump to its recipe.
 - **Machines:** place a furnace, then Mekanism machines and generators on the
   3-wide base grid (drag a machine's grip to move or swap it). Click a slot
-  to load it, or tick **Auto-feed** there to keep it topped up from storage.
+  to load it, right-click it to add one item (on a phone: tap it, then **1**),
+  or tick **Auto-feed** there to keep it topped up from storage.
   The ⇄ button sets which side each slot pulls from and where the output
   goes, so machines can feed each other. Hoppers push their stack to a side;
   Crates hold 32 stacks of one item for machines to pull from. Factories run

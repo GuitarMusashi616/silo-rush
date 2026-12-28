@@ -2,8 +2,9 @@ import { createPortal } from 'preact/compat';
 import { BALANCE } from '../data/balance';
 import { getItem } from '../data/items';
 import { getMachine, MACHINES } from '../data/machines';
-import { MACHINE_RECIPE_BY_ID } from '../core/crafting';
-import { findRecipe, infuseSources, isDay, portCap, slotFor, type Port } from '../core/machines';
+import { MACHINE_RECIPE_BY_ID, PROCESS_BY_INPUT } from '../core/crafting';
+import { MACHINE_RECIPES } from '../data/recipes';
+import { findRecipe, fits, infuseSources, isDay, portCap, slotFor, type Port } from '../core/machines';
 import type { GameState, MachineInstance, PortId, Side } from '../core/state';
 import type { MachineDef } from '../core/types';
 import { useLayoutEffect, useEffect, useRef, useState } from 'preact/hooks';
@@ -30,19 +31,27 @@ const colorOf = (port: PortId) => PORT_COLOR[/^in\d+$/.test(port) ? 'in' : port]
 const SIDE_ARROW: Record<Side, string> = { up: '↑', right: '→', down: '↓', left: '←' };
 const SIDE_ORDER: Side[] = ['up', 'right', 'down', 'left'];
 
-/** How worth suggesting an item is for a machine. Below 100 = junk, only in the slot menus. */
-function loadScore(m: MachineInstance, def: MachineDef, id: string, focus: Set<string>): number {
-  const slot = slotFor(m, id);
+const PORTS: Port[] = ['input', 'infuse', 'fuel', 'store'];
+
+/** How worth suggesting an item is for a machine's port. Below 100 = junk, only in the slot menus. */
+function loadScore(m: MachineInstance, def: MachineDef, id: string, slot: Port, focus: Set<string>, inv: GameState['inv']): number {
   const item = getItem(id);
   if (slot === 'fuel') return def.genKind === 'bio' ? 500 : (FUEL_SCORE[id] ?? 40);
   if (slot === 'store') return 300;
   if (slot === 'infuse') {
-    const feed = m.lanes.find((l) => l.queue)?.queue?.item ?? m.feeds.in0;
-    const wanted = feed ? findRecipe(def, feed)?.infuse?.type : undefined;
-    return item.infuse?.type === wanted ? 800 : 300;
+    const type = item.infuse?.type;
+    const lane = m.lanes[0];
+    const loaded = lane?.queue?.item ?? lane?.item ?? m.feeds.in0;
+    const uses = MACHINE_RECIPES.filter((r) => r.process === def.process && r.infuse?.type === type);
+    let score = 300;
+    if (uses.some((r) => (inv[r.in.item] ?? 0) > 0)) score += 200;
+    if (uses.some((r) => focus.has(r.out.item))) score += 250;
+    if (uses.some((r) => r.in.item === loaded)) score += 500;
+    return score + (id === 'coal' ? 1 : 0); // before charcoal
   }
-  const recipe = findRecipe(def, id, m.infuse?.type);
-  let score = recipe && focus.has(recipe.out.item) ? 1000 : 0;
+  const recipes = PROCESS_BY_INPUT.get(`${def.process}:${id}`) ?? [];
+  let score = recipes.some((r) => focus.has(r.out.item)) ? 1000 : 0;
+  if (m.infuse && recipes.some((r) => r.infuse?.type === m.infuse!.type)) score += 1500; // works with what's in the tank
   if (item.category === 'ore') score += 600 + (ORE_BONUS[id] ?? 20);
   else if (item.category === 'dust') score += 400;
   else if (def.process !== 'smelting') score += 300; // every Mekanism recipe input has a purpose
@@ -50,12 +59,21 @@ function loadScore(m: MachineInstance, def: MachineDef, id: string, focus: Set<s
   return score;
 }
 
+/** Everything in storage that fits a port, best first. */
+function loadOptions(m: MachineInstance, def: MachineDef, slot: Port, focus: Set<string>, inv: GameState['inv']) {
+  return Object.entries(inv)
+    .filter(([id, n]) => n > 0 && fits(m, id, slot))
+    .map(([id, n]) => ({ id, n, slot, score: loadScore(m, def, id, slot, focus, inv) }))
+    .sort((a, b) => b.score - a.score || getItem(a.id).name.localeCompare(getItem(b.id).name));
+}
+
 const NO_FOCUS = new Set<string>();
 
 /**
  * A machine port you click to fill: a menu of everything in storage that fits
- * it (click a row: load all; ½: load half of what's left), auto-feed, and
- * taking out what's there. It closes as soon as you pick.
+ * it (click a row: load all; ½: load half of what's left; 1: load one),
+ * auto-feed, and taking out what's there. It closes as soon as you pick, except
+ * after loading one. Right-clicking the port itself adds one item.
  */
 function SlotMenu({
   store,
@@ -114,21 +132,32 @@ function SlotMenu({
     };
   }, [open]);
   const feed = m.feeds[port] ?? null;
-  const options = Object.entries(state.inv)
-    .filter(([id, n]) => n > 0 && slotFor(m, id) === kind)
-    .sort((a, b) => loadScore(m, def, b[0], NO_FOCUS) - loadScore(m, def, a[0], NO_FOCUS) || getItem(a[0]).name.localeCompare(getItem(b[0]).name));
+  const options = loadOptions(m, def, kind, NO_FOCUS, state.inv);
   const all = kind === 'infuse' ? 64 : portCap(def);
   const held = holding(m, port);
-  const load = (item: string, n: number) => {
+  const load = (item: string, n: number, close = true) => {
     store.dispatch({ t: 'load', uid: m.uid, item, n, slot: kind, lane });
     if (armed || feed) store.dispatch({ t: 'feed', uid: m.uid, port, item });
-    setOpen(false);
+    if (close) setOpen(false);
     setArmed(false);
+  };
+  /** One more of what the port holds; into an empty port, the best thing in storage. */
+  const loadOne = () => {
+    const type = kind === 'infuse' && m.infuse?.type;
+    const pick = options.find((o) => o.id === held) ?? options.find((o) => (type ? getItem(o.id).infuse?.type === type : !held));
+    if (pick) load(pick.id, 1, false);
   };
   const canFeed = def.kind !== 'enchanter' && def.kind !== 'crate';
   return (
     <span class={`slot-menu ${cls ?? ''}`} ref={ref} style={{ '--port': colorOf(port) }}>
-      <button class={`slot-btn ${open ? 'active' : ''} ${feed ? 'fed' : ''}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button class={`slot-btn ${open ? 'active' : ''} ${feed ? 'fed' : ''}`} aria-haspopup="menu" aria-expanded={open}
+        title="Click: choose what goes in · right-click: add one"
+        onClick={() => setOpen(!open)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          loadOne();
+        }}
+      >
         {children}
       </button>
       {open && createPortal(
@@ -150,15 +179,23 @@ function SlotMenu({
               Auto-feed
             </label>
           )}
-          {options.map(([id, n]) => (
+          {options.map(({ id, n }) => (
             <div key={id} class={`pick-row ${feed === id ? 'chosen' : ''}`}>
-              <button class="pick" role="menuitem" onClick={() => load(id, all)}>
+              <button class="pick" role="menuitem" onClick={() => load(id, all)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  load(id, 1, false);
+                }}
+              >
                 <Icon item={id} size={18} title="" />
                 <span class="pick-name">{getItem(id).name}</span>
                 <span class="muted tiny">{fmt(n)}</span>
               </button>
               <button class="btn tiny one" role="menuitem" aria-label={`Load half the ${getItem(id).name}`} onClick={() => load(id, Math.max(1, Math.floor(n / 2)))}>
                 ½
+              </button>
+              <button class="btn tiny one" role="menuitem" aria-label={`Load one ${getItem(id).name}`} onClick={() => load(id, 1, false)}>
+                1
               </button>
             </div>
           ))}
@@ -379,14 +416,19 @@ function MachineCard({ positions, store, state, m, focus }: { positions: number;
   const [config, setConfig] = useState(false);
   const ports = portsOf(m, def);
   // Suggestions: the best few inputs plus the best fuel/infuse, skipping junk.
-  const options = Object.entries(state.inv)
-    .filter(([id, n]) => n > 0 && slotFor(m, id) !== null)
-    .map(([id, n]) => ({ id, n, slot: slotFor(m, id)!, score: loadScore(m, def, id, focus) }))
-    .sort((a, b) => b.score - a.score || getItem(a.id).name.localeCompare(getItem(b.id).name));
-  const burns = def.burnsFuel || def.genKind === 'burn' || def.genKind === 'bio' || def.process === 'infusing';
+  const options = PORTS.flatMap((slot) => loadOptions(m, def, slot, focus, state.inv));
+  const burns = def.burnsFuel || def.genKind === 'burn' || def.genKind === 'bio';
   const useful = def.kind === 'processor' || def.kind === 'generator' ? options.filter((o) => o.score >= 100) : [];
-  const quick = [...useful.filter((o) => o.slot === 'input').slice(0, burns ? 3 : 5), ...useful.filter((o) => o.slot !== 'input').slice(0, burns ? 2 : 0)];
-  const loadAll = (item: string) => store.dispatch({ t: 'load', uid: m.uid, item, n: portCap(def) });
+  const quick = [...useful.filter((o) => o.slot === 'input').slice(0, burns ? 3 : 5), ...useful.filter((o) => o.slot === 'fuel').slice(0, 2)];
+  // One button per infuse type, so Coal and Charcoal can't crowd out Tin Dust.
+  const types = new Set<string>();
+  for (const o of useful) {
+    const type = o.slot === 'infuse' && getItem(o.id).infuse?.type;
+    if (!type || types.has(type)) continue;
+    types.add(type);
+    quick.push(o);
+  }
+  const loadAll = (item: string, slot?: Port) => store.dispatch({ t: 'load', uid: m.uid, item, n: portCap(def), slot });
 
   return (
     <article
@@ -487,13 +529,15 @@ function MachineCard({ positions, store, state, m, focus }: { positions: number;
         <div class="load-row">
           {quick.map(({ id, n, slot }) => (
             <button
-              key={id}
+              key={`${slot}:${id}`}
               class="load-btn"
+              data-load={`${slot}:${id}`}
+              style={{ borderColor: slot === 'input' ? undefined : PORT_COLOR[slot] }}
               title={`${getItem(id).name} (${slot}) · right-click: load one`}
-              onClick={() => loadAll(id)}
+              onClick={() => loadAll(id, slot)}
               onContextMenu={(e) => {
                 e.preventDefault();
-                store.dispatch({ t: 'load', uid: m.uid, item: id, n: 1 });
+                store.dispatch({ t: 'load', uid: m.uid, item: id, n: 1, slot });
               }}
             >
               <Icon item={id} size={18} title="" />

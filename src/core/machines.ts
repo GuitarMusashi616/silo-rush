@@ -138,7 +138,15 @@ function slotRecipe(slot: { recipe: string | null }): MachineRecipe | undefined 
   return slot.recipe ? MACHINE_RECIPE_BY_ID.get(slot.recipe) : undefined;
 }
 
-/** Which port an item would go into for this machine, or null if it can't be used. */
+/** Can this port take the item? Obsidian Dust fits two in the infuser: its input and its infuse tank. */
+export function fits(m: MachineInstance, item: ItemId, port: Port): boolean {
+  if (slotFor(m, item) === port) return true;
+  const def = getMachine(m.item)!;
+  if (def.process !== 'infusing') return false;
+  return port === 'infuse' ? !!ITEMS.get(item)?.infuse : port === 'input' && !!findRecipe(def, item);
+}
+
+/** Which port an item goes into by default for this machine, or null if it can't be used. */
 export function slotFor(m: MachineInstance, item: ItemId): Port | null {
   const def = getMachine(m.item)!;
   const it = ITEMS.get(item);
@@ -152,7 +160,10 @@ export function slotFor(m: MachineInstance, item: ItemId): Port | null {
     if (def.genKind === 'bio' && item === 'bio_fuel') return 'fuel';
     return null;
   }
-  if (def.process === 'infusing' && it.infuse) return 'infuse';
+  if (def.process === 'infusing' && it.infuse) {
+    // Obsidian Dust with diamond in the tank is there to be infused itself.
+    return m.infuse && findRecipe(def, item, m.infuse.type)?.infuse?.type === m.infuse.type ? 'input' : 'infuse';
+  }
   if (findRecipe(def, item)) return 'input';
   if (def.burnsFuel && it.burnTicks) return 'fuel';
   return null;
@@ -192,8 +203,8 @@ export function loadMachine(state: GameState, uid: number, item: ItemId, n: numb
   const def = getMachine(m.item)!;
   const target = slot ?? slotFor(m, item);
   const have = state.inv[item] ?? 0;
-  if (!target || have <= 0) {
-    if (!target) events.push({ type: 'error', message: `${getItem(item).name} can't go in a ${getItem(m.item).name}` });
+  if (!target || !fits(m, item, target) || have <= 0) {
+    if (!target || !fits(m, item, target)) events.push({ type: 'error', message: `${getItem(item).name} can't go in a ${getItem(m.item).name}` });
     return 0;
   }
   let moved = 0;
@@ -201,8 +212,10 @@ export function loadMachine(state: GameState, uid: number, item: ItemId, n: numb
     const inf = getItem(item).infuse;
     if (!inf) return 0;
     if (m.infuse && m.infuse.amount > 0 && m.infuse.type !== inf.type) {
-      events.push({ type: 'error', message: `Infuser holds ${m.infuse.type}; use it up first` });
-      return 0;
+      // Swap, like the other slots: the old infuse goes back to storage.
+      const fed = m.feeds.infuse;
+      unloadMachine(state, uid, 'infuse', events);
+      if (fed) m.feeds.infuse = item;
     }
     const room = Math.floor((BALANCE.infuseCapacity - (m.infuse?.amount ?? 0)) / inf.amount);
     moved = Math.min(n, have, room);
@@ -261,6 +274,15 @@ function cancelLanes(state: GameState, m: MachineInstance, only?: number): Stack
     if (recipe?.infuse) {
       const amount = (m.infuse?.type === recipe.infuse.type ? m.infuse.amount : 0) + recipe.infuse.amount;
       if (!m.infuse || m.infuse.type === recipe.infuse.type) m.infuse = { type: recipe.infuse.type, amount: Math.min(BALANCE.infuseCapacity, amount) };
+      else {
+        // The tank was switched to another type meanwhile: give it back as an item.
+        const src = infuseSources(recipe.infuse.type)[0];
+        const k = src ? Math.floor(recipe.infuse.amount / src.amount) : 0;
+        if (src && k > 0) {
+          add(state, src.item, k);
+          back.push({ item: src.item, n: k });
+        }
+      }
     }
     slot.item = null;
     slot.recipe = null;
@@ -348,7 +370,7 @@ export function setFeed(state: GameState, uid: number, port: PortId, item: ItemI
     return;
   }
   const kind = portKind(port);
-  if (slotFor(m, item) !== (kind === 'store' && getMachine(m.item)!.kind === 'enchanter' ? 'input' : kind)) return;
+  if (!fits(m, item, kind === 'store' && getMachine(m.item)!.kind === 'enchanter' ? 'input' : kind)) return;
   m.feeds[port] = item;
   feedPort(state, m, getMachine(m.item)!, port, item, events);
 }
@@ -500,9 +522,8 @@ const outCount = (m: MachineInstance) => m.out.reduce((a, o) => a + o.n, 0);
  */
 function accept(m: MachineInstance, item: ItemId, n: number, from: Side | null, port?: PortId): number {
   const def = getMachine(m.item)!;
-  const kind = slotFor(m, item);
-  if (!kind || n <= 0) return 0;
-  if (port && portKind(port) !== kind) return 0;
+  const kind = port ? portKind(port) : slotFor(m, item);
+  if (!kind || n <= 0 || !fits(m, item, kind)) return 0;
   if (kind === 'store') {
     if (m.input && m.input.item !== item) return 0;
     const cap = def.kind === 'hopper' ? BALANCE.hopperCapacity : portCap(def);
