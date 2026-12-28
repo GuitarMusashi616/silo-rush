@@ -3,7 +3,7 @@ import { ENCHANTS, MAX_SHELVES, bookId, parseBook, type EnchantId, type Gear } f
 import { ITEMS, REPAIR_MATERIAL, getItem } from '../data/items';
 import { SURVIVAL, xpToNext } from '../data/survival';
 import type { GameEvent } from './events';
-import { add, take } from './inventory';
+import { add, peekPiece, putPiece, take, takePiece } from './inventory';
 import { chance, randInt, weightedIndex } from './rng';
 import { newPlayer, type GameState, type ToolSlot } from './state';
 import type { ArmorSlot, ItemDef, ItemId, ToolKind } from './types';
@@ -110,44 +110,23 @@ export function protectionLevels(state: GameState): number {
   return n;
 }
 
-export function wearArmor(state: GameState, item: ItemId, events: GameEvent[]): void {
+export function wearArmor(state: GameState, item: ItemId, events: GameEvent[], piece?: number): void {
   const a = ITEMS.get(item)?.armor;
   if (!a) {
     events.push({ type: 'error', message: `${getItem(item).name} isn't armor` });
     return;
   }
-  if (!take(state, item, 1)) return;
-  const prev = state.armor[a.slot];
-  if (prev) stash(state, prev);
-  state.armor[a.slot] = unstash(state, item);
+  const next = takePiece(state, item, piece);
+  if (!next) return;
+  takeOffArmor(state, a.slot);
+  state.armor[a.slot] = next;
 }
 
 export function takeOffArmor(state: GameState, slot: ArmorSlot): void {
   const prev = state.armor[slot];
   if (!prev) return;
-  stash(state, prev);
+  putPiece(state, prev);
   delete state.armor[slot];
-}
-
-/** Gear going back to storage keeps its wear and enchantments for when it is worn again. */
-export function stash(state: GameState, slot: ToolSlot): void {
-  add(state, slot.item, 1);
-  state.wear[`equipped:${slot.item}`] = slot.damage;
-  if (slot.ench && Object.keys(slot.ench).length) state.enchStash[`equipped:${slot.item}`] = slot.ench;
-  if (slot.work) state.wear[`work:${slot.item}`] = slot.work;
-}
-
-export function unstash(state: GameState, item: ItemId): ToolSlot {
-  const key = `equipped:${item}`;
-  const slot: ToolSlot = { item, damage: state.wear[key] ?? 0 };
-  const ench = state.enchStash[key];
-  if (ench) slot.ench = ench;
-  const work = state.wear[`work:${item}`];
-  if (work) slot.work = work;
-  delete state.wear[`work:${item}`];
-  delete state.wear[key];
-  delete state.enchStash[key];
-  return slot;
 }
 
 /** Durability of a worn or held item: its own, or its charge for powered gear. */
@@ -514,6 +493,60 @@ export function anvilMerge(state: GameState, book: ItemId, events: GameEvent[]):
   take(state, book, 2);
   add(state, q.result, 1, events);
   events.push({ type: 'enchanted', item: q.result, ench: {} });
+}
+
+export interface CombineQuote {
+  ench: Record<string, number>;
+  /** Durability used after the repair. */
+  damage: number;
+  cost: number;
+}
+
+/**
+ * Two of the same item into one (vanilla anvil): their durability adds up plus
+ * a 12% bonus, equal enchantments go up a level and otherwise the higher one
+ * stays. Costs 2 levels for the repair and level × rarity for each enchantment
+ * carried over. Null when it would change nothing.
+ */
+export function combineQuote(slot: ToolSlot, other: ToolSlot): CombineQuote | null {
+  const def = getItem(slot.item);
+  if (other.item !== slot.item) return null;
+  const max = maxUses(def);
+  let cost = 0;
+  let damage = slot.damage;
+  if (!def.powered && damage > 0) {
+    damage = Math.max(0, damage - (max - other.damage) - Math.floor((max * 12) / 100));
+    if (damage < slot.damage) cost += 2;
+  }
+  const ench = { ...(slot.ench ?? {}) };
+  let changed = damage < slot.damage;
+  for (const [id, theirs] of Object.entries(other.ench ?? {})) {
+    const e = ENCHANTS.find((x) => x.id === id);
+    if (!e) continue;
+    const had = ench[id] ?? 0;
+    const level = had === theirs ? Math.min(e.max, had + 1) : Math.max(had, theirs);
+    if (level !== had) changed = true;
+    ench[id] = level;
+    cost += level * (e.weight >= 10 ? 1 : e.weight >= 5 ? 2 : e.weight >= 2 ? 4 : 8);
+  }
+  if (!changed) return null;
+  return { ench, damage, cost: cost + workCost(slot) + workCost(other) };
+}
+
+/** Use up a piece from storage (FRESH for a new one) to repair and enchant the same item you hold or wear. */
+export function anvilCombine(state: GameState, target: EnchantTarget, piece: number, events: GameEvent[]): void {
+  const slot = targetSlot(state, target);
+  if (!slot || !hasBlock(state, 'anvil')) return;
+  const other = peekPiece(state, slot.item, piece);
+  const q = other && combineQuote(slot, other);
+  if (!q || !payLevels(state, q.cost, events)) return;
+  takePiece(state, slot.item, piece);
+  slot.damage = q.damage;
+  slot.work = Math.max(slot.work ?? 0, other.work ?? 0) + 1;
+  if (Object.keys(q.ench).length) {
+    slot.ench = q.ench;
+    events.push({ type: 'enchanted', item: slot.item, ench: q.ench });
+  } else events.push({ type: 'repaired', item: slot.item });
 }
 
 export function anvilRepair(state: GameState, target: EnchantTarget, events: GameEvent[]): void {

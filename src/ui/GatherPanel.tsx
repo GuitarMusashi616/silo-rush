@@ -42,7 +42,7 @@ export function GatherPanel({ mobile, store, state, ctx, setCtx }: { mobile: boo
   const target = currentTarget(state, ctx);
   // The tool that matters is the one for what's in front of you (a shovel for sand, a sword for a blaze).
   const toolKind = target?.tool ?? context.tool;
-  const slot = activeTool(state, toolKind);
+  const slot = activeTool(state, toolKind, target);
   const toolDef = slot ? getItem(slot.item) : null;
   const best = bestToolInInventory(state, toolKind);
   const bestBetter =
@@ -141,7 +141,7 @@ export function GatherPanel({ mobile, store, state, ctx, setCtx }: { mobile: boo
             {target && <Bar value={g.progress} max={target.hardness} kind="hit" label={`${g.progress}/${target.hardness}`} />}
           </button>
           <p class="hint muted">
-            {mobile ? 'Touch and hold to gather' : 'Hold Space to keep clicking'} · power {toolPower(state, toolKind)} per click
+            {mobile ? 'Touch and hold to gather' : 'Hold Space to keep clicking'} · power {toolPower(state, toolKind, target)} per click
             {target?.hostile && (
               <span class="danger">
                 {' '}

@@ -1,6 +1,7 @@
 import { parseBook } from './enchants';
 import { describe, expect, it } from 'vitest';
 import { ingredients, PROCESSES_FOR, RECIPES_FOR } from '../core/crafting';
+import { upgradedFrom } from '../core/upgrades';
 import { CONTEXTS } from './gathering';
 import { GOALS } from './goals';
 import { ITEMS } from './items';
@@ -51,7 +52,7 @@ describe('game data', () => {
     for (const c of CONTEXTS) for (const z of c.zones) for (const t of z.targets) for (const d of t.drops) gathered.add(d.item);
     const orphans = [...ITEMS.keys()].filter(
       // Enchanted books come from the Enchanting Table and from loot chests.
-      (id) => !future.has(id) && !parseBook(id) && !gathered.has(id) && !RECIPES_FOR.has(id) && !PROCESSES_FOR.has(id),
+      (id) => !future.has(id) && !parseBook(id) && !gathered.has(id) && !RECIPES_FOR.has(id) && !PROCESSES_FOR.has(id) && !upgradedFrom(id),
     );
     expect(orphans).toEqual([]);
   });

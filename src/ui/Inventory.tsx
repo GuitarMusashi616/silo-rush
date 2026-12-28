@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { getItem, ITEMS } from '../data/items';
-import { canUndoTrash } from '../core/inventory';
-import { dragged, dropped, endDrag, startDrag } from './drag';
+import { canUndoTrash, FRESH, freshCount, pieces } from '../core/inventory';
+import { dragged, draggedPiece, dropped, endDrag, startDrag } from './drag';
 import { MACHINES } from '../data/machines';
 import type { GameState, ToolSlot } from '../core/state';
 import type { ArmorSlot, ItemCategory, ToolKind } from '../core/types';
@@ -58,6 +58,11 @@ function wearable(item: string): boolean {
   return !!d?.tool && d.tool.kind !== 'hammer' && d.tool.kind !== 'igniter';
 }
 
+/** "Sharpness III, Looting II" */
+function enchants(slot?: ToolSlot | null): string {
+  return Object.entries(slot?.ench ?? {}).map(([id, l]) => enchantLabel(id, l)).join(', ');
+}
+
 export function Inventory({
   store,
   state,
@@ -73,10 +78,10 @@ export function Inventory({
   const [filter, setFilterState] = useState(lastFilter);
   const setFilter = (f: string) => setFilterState((lastFilter = f));
   // Our own name label: shows at once and, unlike the browser's tooltip, stays up while keys are held.
-  const [hover, setHover] = useState<{ item: string; x: number; y: number } | null>(null);
-  const showName = (item: string, el: HTMLElement) => {
+  const [hover, setHover] = useState<{ item: string; piece?: number; x: number; y: number } | null>(null);
+  const showName = (item: string, el: HTMLElement, piece?: number) => {
     const r = el.getBoundingClientRect();
-    setHover({ item, x: r.left + r.width / 2, y: r.top });
+    setHover({ item, piece, x: r.left + r.width / 2, y: r.top });
   };
   const stocked = Object.entries(state.inv).filter(([, n]) => n > 0);
   // A tab whose last item ran out falls back to everything.
@@ -88,11 +93,19 @@ export function Inventory({
       const ca = ORDER.indexOf(getItem(a).category);
       const cb = ORDER.indexOf(getItem(b).category);
       return ca - cb || getItem(a).name.localeCompare(getItem(b).name);
+    })
+    // New gear stacks; every used or enchanted piece gets a slot of its own.
+    .flatMap(([item, n]): Array<{ item: string; n: number; piece?: number; slot?: ToolSlot }> => {
+      const used = pieces(state, item);
+      if (used.length === 0) return [{ item, n, piece: wearable(item) ? FRESH : undefined }];
+      const fresh = freshCount(state, item);
+      return [...(fresh > 0 ? [{ item, n: fresh, piece: FRESH }] : []), ...used.map((slot, piece) => ({ item, n: 1, piece, slot }))];
     });
+  const hovered = hover && (hover.piece === undefined || hover.piece === FRESH ? null : pieces(state, hover.item)[hover.piece]);
 
-  function activate(item: string) {
+  function activate(item: string, piece?: number) {
     const def = ITEMS.get(item)!;
-    if (wearable(item)) store.dispatch({ t: 'equip', item });
+    if (wearable(item)) store.dispatch({ t: 'equip', item, piece });
     else if (def.food) store.dispatch({ t: 'food', item: state.player.eat === item ? null : item });
     else if (MACHINES.has(item)) store.dispatch({ t: 'place', item });
     else onSelect(item);
@@ -140,23 +153,24 @@ export function Inventory({
       )}
       <div class="inv-grid" data-inv-panel>
         {stocked.length === 0 && <p class="muted">Empty</p>}
-        {items.map(([item, n]) => {
+        {items.map(({ item, n, piece, slot }) => {
           const def = getItem(item);
           const action = wearable(item) ? 'Equip' : def.food ? 'Eat automatically' : MACHINES.has(item) ? 'Place' : 'Recipes';
+          const ench = enchants(slot);
           return (
             <button
-              key={item}
-              class={`slot cat-${def.category} ${state.player.eat === item ? 'eating' : ''}`}
+              key={slot ? `${item}:${piece}` : item}
+              class={`slot cat-${def.category} ${state.player.eat === item ? 'eating' : ''} ${ench ? 'enchanted' : ''}`}
               data-inv={item}
-              aria-label={`${def.name} ×${n}. Click: ${action}. Right-click: uses. Drag onto a machine to load it (Shift for half), or to the bin to throw away.`}
-              onMouseEnter={(e) => showName(item, e.currentTarget)}
+              aria-label={`${def.name}${ench ? ` (${ench})` : ''} ×${n}. Click: ${action}. Right-click: uses. Drag onto a machine to load it (Shift for half), or to the bin to throw away.`}
+              onMouseEnter={(e) => showName(item, e.currentTarget, piece)}
               onMouseLeave={() => setHover(null)}
-              onFocus={(e) => showName(item, e.currentTarget)}
+              onFocus={(e) => showName(item, e.currentTarget, piece)}
               onBlur={() => setHover(null)}
               draggable
-              onDragStart={(e) => startDrag(e, item)}
+              onDragStart={(e) => startDrag(e, item, piece)}
               onDragEnd={endDrag}
-              onClick={() => activate(item)}
+              onClick={() => activate(item, piece)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 onUses(item);
@@ -164,15 +178,16 @@ export function Inventory({
             >
               <Icon item={item} size={30} title="" />
               <span class="count">{fmt(n)}</span>
-              {(def.tool || def.armor) && <Durability max={maxUses(def)} damage={state.wear[`equipped:${item}`] ?? 0} />}
-              {state.enchStash[`equipped:${item}`] && <span class="ench-dot" aria-hidden="true" />}
+              {(def.tool || def.armor) && <Durability max={maxUses(def)} damage={slot?.damage ?? 0} />}
+              {ench && <span class="ench-dot" aria-hidden="true" />}
             </button>
           );
         })}
       </div>
       {hover && (state.inv[hover.item] ?? 0) > 0 && (
         <div class="hover-name" style={{ left: `${hover.x}px`, top: `${hover.y}px` }} role="tooltip">
-          <b>{getItem(hover.item).name}</b> <span class="muted">×{fmt(state.inv[hover.item] ?? 0)}</span>
+          <b>{getItem(hover.item).name}</b> <span class="muted">×{fmt(hovered ? 1 : hover.piece === FRESH ? freshCount(state, hover.item) : (state.inv[hover.item] ?? 0))}</span>
+          {enchants(hovered) && <div class="tiny">{enchants(hovered)}</div>}
           <div class="muted tiny">
             {(() => {
               const d = getItem(hover.item);
@@ -202,7 +217,8 @@ export function Inventory({
             e.preventDefault();
             setOver(false);
             const item = dropped(e);
-            if (item) store.dispatch({ t: 'trash', item, n: state.inv[item] ?? 0 });
+            const n = item ? (state.inv[item] ?? 0) : 0;
+            if (item) store.dispatch({ t: 'trash', item, n, piece: draggedPiece() });
           }}
         >
           <span aria-hidden="true">🗑</span> {over ? 'Drop to throw away' : 'Drag here to throw away'}

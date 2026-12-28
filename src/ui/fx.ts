@@ -218,6 +218,10 @@ function handle(events: GameEvent[], me: number): void {
         });
         break;
       }
+      case 'upgraded':
+        toast(`⇧ Upgraded to ${getItem(e.item).name}`, 'good');
+        afterRender(() => pulse(`[data-machine="${e.uid}"]`, 'pop'));
+        break;
       case 'hurt':
         pulse('.survival', 'flash-hurt');
         if (e.source === 'starving') break;

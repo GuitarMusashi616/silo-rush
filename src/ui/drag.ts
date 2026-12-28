@@ -5,9 +5,12 @@
 export const DRAG_TYPE = 'application/x-silo-item';
 
 let current: string | null = null;
+/** Which stored piece of gear is dragged (see core/inventory.ts), if it matters. */
+let piece: number | undefined;
 
-export function startDrag(e: DragEvent, item: string): void {
+export function startDrag(e: DragEvent, item: string, which?: number): void {
   current = item;
+  piece = which;
   e.dataTransfer?.setData(DRAG_TYPE, item);
   if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
 }
@@ -19,6 +22,11 @@ export function endDrag(): void {
 /** The item being dragged from Storage, or null. */
 export function dragged(e: DragEvent): string | null {
   return e.dataTransfer?.types.includes(DRAG_TYPE) ? current : null;
+}
+
+/** The stored piece of gear being dragged. Stays set after the drag, for the drop. */
+export function draggedPiece(): number | undefined {
+  return piece;
 }
 
 /** The dropped item. */

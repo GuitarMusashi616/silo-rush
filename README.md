@@ -24,13 +24,19 @@ missile launchers, and flatten the rival's base before it flattens yours.
   The ⇄ button sets which side each slot pulls from and where the output
   goes, so machines can feed each other. Hoppers push their stack to a side;
   Crates hold 32 stacks of one item for machines to pull from. Factories run
-  3, 5 or 7 lanes at once.
+  3, 5 or 7 lanes at once. The small ⇧ next to a machine's name shows what
+  the next version takes and upgrades it in place; drag a Basic, Advanced or
+  Elite Factory Upgrade onto a Mekanism machine to turn it into a factory.
+  Right-click a speed or energy upgrade to take it out.
+- **Enchanting:** the Anvil applies books, repairs, and combines two of the
+  same item: put one on, and use up the other from Storage.
 - **Sound:** 🔊 mutes everything; pick a song or skip to the next one in the
   top bar.
 - **Fight:** assemble a launcher (platform, frame, control panel), arm it
   with a missile and fire. A base holds four launchers, and each takes 30 s
   to reload. Incoming missiles stay unknown until they hit. Radar, anti-ballistic missiles, the EMP Tower and
-  a forcefield (projector plus Coercion Deriver) keep you alive.
+  a forcefield keep you alive. The forcefield burns your stored power to absorb
+  part of each hit, so expect a blackout afterwards.
 - **Online:** 🌐 Online hosts or joins a 1v1 room. Public rooms are listed for
   everyone; private ones need the room code or invite link. Rooms have a chat,
   before, during and after the match. Reloading the page puts you back in.
@@ -112,7 +118,7 @@ the goal tree with next-step hints, the recipe book and crafting animations.
 Combat: launchers assembled from platform + frame + panel (ranges 1,000 /
 3,000 / 10,000 from ICBM.cfg), 28 missile types with their own effects,
 real-time missile flight, radar (500 blocks), anti-ballistic missiles, the EMP
-Tower (150 blocks, triggered by hand), the MFFS forcefield (fortron), and a scripted training
+Tower (150 blocks, triggered by hand), the MFFS forcefield (paid for in stored power), and a scripted training
 rival at four difficulties and three map distances.
 
 Online: 1v1 rooms, public or private, with chat, rematches and reconnecting.

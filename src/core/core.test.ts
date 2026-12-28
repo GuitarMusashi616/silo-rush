@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { checkCraft, gridPattern, matchGrid, RECIPE_BY_ID, RECIPES_FOR } from './crafting';
 import { applyAction, step } from './game';
 import { add } from './inventory';
+import { getMachine } from '../data/machines';
+import { opTime, slotUsage } from './machines';
 import { nextStep, recipeTree, requirementTree } from './planner';
 import { createState, upgradeState, type GameState } from './state';
 import { toolPower } from './gather';
@@ -160,7 +162,7 @@ describe('machines and power', () => {
     const inf = s.machines[1]!.uid;
     applyAction(s, { t: 'load', uid: inf, item: 'coal', n: 1 }); // goes to the infuse buffer
     applyAction(s, { t: 'load', uid: inf, item: 'enriched_iron', n: 1 });
-    expect(s.machines[1]!.infuse).toEqual({ type: 'carbon', amount: 10 });
+    expect(s.machines[1]!.lanes[0]!.infuse).toEqual({ type: 'carbon', amount: 10 });
     run(s, 210);
     expect(s.inv['steel_dust']).toBe(1);
   });
@@ -258,12 +260,12 @@ describe('unloading machines', () => {
     const m = s.machines[0]!;
     applyAction(s, { t: 'load', uid: m.uid, item: 'coal', n: 1 });
     applyAction(s, { t: 'load', uid: m.uid, item: 'iron_ingot', n: 2 });
-    m.infuse!.amount = 10;
+    m.lanes[0]!.infuse!.amount = 10;
     step(s); // starts one infusion (consumes 10 carbon)
     expect(m.lanes[0]!.item).toBe('iron_ingot');
     applyAction(s, { t: 'unload', uid: m.uid, slot: 'input' });
     expect(s.inv['iron_ingot']).toBe(2);
-    expect(m.infuse).toEqual({ type: 'carbon', amount: 10 });
+    expect(m.lanes[0]!.infuse).toEqual({ type: 'carbon', amount: 10 });
   });
 });
 
@@ -334,9 +336,9 @@ describe('dumping infuse', () => {
     applyAction(s, { t: 'place', item: 'metallurgic_infuser' });
     const m = s.machines[0]!;
     applyAction(s, { t: 'load', uid: m.uid, item: 'redstone', n: 3 });
-    expect(m.infuse).toEqual({ type: 'redstone', amount: 30 });
+    expect(m.lanes[0]!.infuse).toEqual({ type: 'redstone', amount: 30 });
     applyAction(s, { t: 'unload', uid: m.uid, slot: 'infuse' });
-    expect(m.infuse).toBeNull();
+    expect(m.lanes[0]!.infuse).toBeNull();
     expect(s.inv['redstone']).toBe(3);
   });
 });
@@ -665,7 +667,7 @@ describe('machine sides, hoppers, crates and factories', () => {
     applyAction(s, { t: 'side', uid: f1!, port: 'out', side: 'right' });
     applyAction(s, { t: 'side', uid: i1!, port: 'out', side: 'right' });
     applyAction(s, { t: 'side', uid: i2!, port: 'out', side: 'down' });
-    for (const uid of [i1!, i2!]) applyAction(s, { t: 'feed', uid, port: 'infuse', item: 'coal' });
+    for (const uid of [i1!, i2!]) applyAction(s, { t: 'feed', uid, port: 'inf0', item: 'coal' });
     for (const uid of [f1!, f2!]) applyAction(s, { t: 'feed', uid, port: 'fuel', item: 'coal' });
     applyAction(s, { t: 'load', uid: f1!, item: 'iron_ore', n: 4 });
     run(s, 4000);
@@ -847,5 +849,229 @@ describe('fair auto-feed', () => {
     step(s);
     expect(s.machines[0]!.lanes[0]!.queue?.n ?? 0).toBeGreaterThanOrEqual(9);
     expect(s.machines[1]!.input).toBeNull();
+  });
+});
+
+describe('several of the same gear', () => {
+  function anvilState(seed: number) {
+    const s = createState(seed);
+    add(s, 'anvil', 1);
+    applyAction(s, { t: 'place', item: 'anvil' });
+    s.player.xp = xpForLevel(30);
+    return s;
+  }
+  const sword = { kind: 'tool', slot: 'sword' } as const;
+
+  it('an enchanted sword swaps with a plain one and back', () => {
+    const s = createState(80);
+    add(s, 'diamond_sword', 1);
+    s.equipped.sword = { item: 'diamond_sword', damage: 40, ench: { sharpness: 3 } };
+    applyAction(s, { t: 'equip', item: 'diamond_sword', piece: -1 });
+    expect(s.equipped.sword).toEqual({ item: 'diamond_sword', damage: 0 });
+    expect(s.gear['diamond_sword']).toEqual([{ item: 'diamond_sword', damage: 40, ench: { sharpness: 3 } }]);
+    expect(s.inv['diamond_sword']).toBe(1);
+    applyAction(s, { t: 'equip', item: 'diamond_sword', piece: 0 });
+    expect(s.equipped.sword!.ench).toEqual({ sharpness: 3 });
+    expect(s.inv['diamond_sword']).toBe(1);
+    expect(s.gear).toEqual({});
+  });
+
+  it('armor too, and every stored piece keeps its own enchantments', () => {
+    const s = createState(81);
+    s.armor.head = { item: 'iron_helmet', damage: 5, ench: { protection: 1 } };
+    applyAction(s, { t: 'unequip', gear: 'armor', slot: 'head' });
+    s.armor.head = { item: 'iron_helmet', damage: 9, ench: { protection: 4 } };
+    applyAction(s, { t: 'unequip', gear: 'armor', slot: 'head' });
+    add(s, 'iron_helmet', 1);
+    expect(s.inv['iron_helmet']).toBe(3);
+    expect(s.gear['iron_helmet']!.map((p) => p.ench)).toEqual([{ protection: 1 }, { protection: 4 }]);
+    applyAction(s, { t: 'equip', item: 'iron_helmet' }); // the best one
+    expect(s.armor.head!.ench).toEqual({ protection: 4 });
+  });
+
+  it('throwing the plain one away keeps the enchanted one, and undo brings enchantments back', () => {
+    const s = createState(82);
+    add(s, 'iron_axe', 1);
+    s.equipped.axe = { item: 'iron_axe', damage: 1, ench: { fortune: 2 } };
+    applyAction(s, { t: 'unequip', gear: 'tool', slot: 'axe' });
+    applyAction(s, { t: 'trash', item: 'iron_axe', n: 2, piece: -1 });
+    expect(s.inv['iron_axe']).toBe(1);
+    expect(s.gear['iron_axe']).toHaveLength(1);
+    applyAction(s, { t: 'trash', item: 'iron_axe', n: 1, piece: 0 });
+    expect(s.gear).toEqual({});
+    applyAction(s, { t: 'untrash' });
+    expect(s.inv['iron_axe']).toBe(1);
+    expect(s.gear['iron_axe']![0]!.ench).toEqual({ fortune: 2 });
+  });
+
+  it('the anvil moves Sharpness III from a worn sword to a new one', () => {
+    const s = anvilState(83);
+    s.equipped.sword = { item: 'diamond_sword', damage: 1500, ench: { sharpness: 3 } };
+    applyAction(s, { t: 'unequip', gear: 'tool', slot: 'sword' });
+    add(s, 'diamond_sword', 1);
+    applyAction(s, { t: 'equip', item: 'diamond_sword', piece: -1 });
+    applyAction(s, { t: 'combine', target: sword, piece: 0 });
+    expect(s.equipped.sword).toEqual({ item: 'diamond_sword', damage: 0, ench: { sharpness: 3 }, work: 1 });
+    expect(s.inv['diamond_sword']).toBeUndefined();
+    expect(levelInfo(s.player.xp).level).toBe(27);
+  });
+
+  it('or repairs the worn one with the new one', () => {
+    const s = anvilState(84);
+    s.equipped.sword = { item: 'diamond_sword', damage: 1500, ench: { sharpness: 3 } };
+    add(s, 'diamond_sword', 1);
+    applyAction(s, { t: 'combine', target: sword, piece: -1 });
+    expect(s.equipped.sword).toMatchObject({ damage: 0, ench: { sharpness: 3 } });
+    expect(levelInfo(s.player.xp).level).toBe(28);
+  });
+
+  it('two paxels: equal levels go up one, others keep the higher, durability adds up plus 12%', () => {
+    const s = anvilState(85);
+    const max = 1250;
+    s.equipped.paxel = { item: 'steel_paxel', damage: 1200, ench: { fortune: 2, efficiency: 1 } };
+    add(s, 'steel_paxel', 1);
+    s.gear['steel_paxel'] = [{ item: 'steel_paxel', damage: 1000, ench: { fortune: 2, efficiency: 4, unbreaking: 1 } }];
+    applyAction(s, { t: 'combine', target: { kind: 'tool', slot: 'paxel' }, piece: 0 });
+    expect(s.equipped.paxel!.ench).toEqual({ fortune: 3, efficiency: 4, unbreaking: 1 });
+    expect(s.equipped.paxel!.damage).toBe(1200 - 250 - (max * 12) / 100);
+  });
+
+  it('needs an anvil and the levels, and refuses a pointless one', () => {
+    const s = anvilState(86);
+    s.equipped.sword = { item: 'diamond_sword', damage: 0 };
+    add(s, 'diamond_sword', 1);
+    applyAction(s, { t: 'combine', target: sword, piece: -1 });
+    expect(s.inv['diamond_sword']).toBe(1);
+    s.player.xp = 0;
+    s.equipped.sword.damage = 100;
+    applyAction(s, { t: 'combine', target: sword, piece: -1 });
+    expect(s.inv['diamond_sword']).toBe(1);
+  });
+});
+
+describe('upgrading machines in place', () => {
+  function placed(item: string) {
+    const s = createState(90);
+    add(s, 'ultimate_energy_cube', 1);
+    applyAction(s, { t: 'place', item: 'ultimate_energy_cube', at: 20 });
+    add(s, item, 1);
+    applyAction(s, { t: 'place', item });
+    s.power.stored = 100_000_000;
+    return { s, m: s.machines.find((x) => x.item === item)! };
+  }
+  const errors = (events: ReturnType<typeof applyAction>) => events.flatMap((e) => (e.type === 'error' ? [e.message] : []));
+
+  it('furnace → energized smelter → basic → advanced → elite, keeping what is inside', () => {
+    const { s, m } = placed('furnace');
+    add(s, 'iron_ore', 5);
+    add(s, 'coal', 3);
+    applyAction(s, { t: 'load', uid: m.uid, item: 'iron_ore', n: 5 });
+    applyAction(s, { t: 'load', uid: m.uid, item: 'coal', n: 3 });
+    run(s, 50);
+    expect(errors(applyAction(s, { t: 'upgradeMachine', uid: m.uid }))[0]).toMatch(/still need 4 Redstone, 2 Basic Control Circuit, 2 Glass, 1 Steel Casing/);
+    for (const [item, n] of [['redstone', 4], ['basic_circuit', 2], ['glass', 2], ['steel_casing', 1]] as const) add(s, item, n);
+    const progress = m.lanes[0]!.progress;
+    applyAction(s, { t: 'upgradeMachine', uid: m.uid });
+    expect(m.item).toBe('energized_smelter');
+    expect(m.lanes[0]).toMatchObject({ queue: { item: 'iron_ore', n: 4 }, item: 'iron_ore', progress });
+    expect(s.inv).toMatchObject({ coal: 2, furnace: 1 });
+    expect(s.splits['smelter']).toBeDefined();
+    for (const [tier, lanes] of [['basic', 3], ['advanced', 5], ['elite', 7]] as const) {
+      add(s, `${tier}_factory_upgrade`, 1);
+      applyAction(s, { t: 'upgradeMachine', uid: m.uid, using: `${tier}_factory_upgrade` });
+      expect(m.item).toBe(`${tier}_smelting_factory`);
+      expect(m.lanes).toHaveLength(lanes);
+    }
+    run(s, 1100);
+    expect(s.inv['iron_ingot']).toBe(5);
+  });
+
+  it('each factory upgrade needs the one before it', () => {
+    const { s, m } = placed('crusher');
+    add(s, 'advanced_factory_upgrade', 1);
+    expect(errors(applyAction(s, { t: 'upgradeMachine', uid: m.uid, using: 'advanced_factory_upgrade' }))).toEqual(['Crusher needs the Basic Factory Upgrade first']);
+    expect(m.item).toBe('crusher');
+    expect(s.inv['advanced_factory_upgrade']).toBe(1);
+  });
+
+  it('factories have no crafting recipes', () => {
+    for (const p of ['smelting', 'enriching', 'crushing', 'infusing']) for (const t of ['basic', 'advanced', 'elite']) expect(RECIPES_FOR.has(`${t}_${p}_factory`)).toBe(false);
+  });
+
+  it('an infusing factory infuses osmium with redstone and iron with carbon at once', () => {
+    const { s, m } = placed('metallurgic_infuser');
+    add(s, 'basic_factory_upgrade', 1);
+    applyAction(s, { t: 'upgradeMachine', uid: m.uid });
+    for (const id of ['osmium_ingot', 'iron_ingot', 'copper_ingot', 'redstone', 'coal', 'tin_dust']) add(s, id, 2);
+    // No lanes given: everything finds its place.
+    for (const id of ['osmium_ingot', 'iron_ingot', 'copper_ingot', 'redstone', 'coal', 'tin_dust']) applyAction(s, { t: 'load', uid: m.uid, item: id, n: 2 });
+    expect(m.lanes.map((l) => [l.queue?.item, l.infuse?.type])).toEqual([['osmium_ingot', 'redstone'], ['iron_ingot', 'carbon'], ['copper_ingot', 'tin']]);
+    run(s, 420);
+    expect(s.inv).toMatchObject({ basic_circuit: 2, enriched_iron: 2, bronze_ingot: 2 });
+  });
+
+  it('auto-feed keeps each tank on its own item', () => {
+    const { s, m } = placed('metallurgic_infuser');
+    add(s, 'basic_factory_upgrade', 1);
+    applyAction(s, { t: 'upgradeMachine', uid: m.uid });
+    add(s, 'redstone', 50);
+    add(s, 'coal', 50);
+    applyAction(s, { t: 'feed', uid: m.uid, port: 'inf0', item: 'redstone' });
+    applyAction(s, { t: 'feed', uid: m.uid, port: 'inf2', item: 'coal' });
+    expect(m.lanes.map((l) => l.infuse?.type)).toEqual(['redstone', undefined, 'carbon']);
+    applyAction(s, { t: 'pickup', uid: m.uid });
+    expect(s.inv).toMatchObject({ redstone: 50, coal: 50, basic_infusing_factory: 1 });
+  });
+
+  it('speed and energy upgrades follow Mekanism: 10^(n/8) speed, 10^((2s−e)/8) power', () => {
+    const { s, m } = placed('crusher');
+    const def = getMachine('crusher')!;
+    for (let sp = 0; sp <= 8; sp++) {
+      for (let en = 0; en <= 8; en++) {
+        m.speed = sp;
+        m.energy = en;
+        expect(Math.abs(opTime(def, m) / 1000 - 200 * 10 ** (-sp / 8))).toBeLessThan(0.2);
+        const watts = 50 * 10 ** ((2 * sp - en) / 8);
+        expect(Math.abs(slotUsage(def, m) - watts)).toBeLessThan(1 + watts * 0.005);
+      }
+    }
+    // A new speed counts for the operation already running.
+    m.speed = m.energy = 0;
+    add(s, 'iron_ingot', 1);
+    add(s, 'speed_upgrade', 8);
+    applyAction(s, { t: 'load', uid: m.uid, item: 'iron_ingot', n: 1 });
+    run(s, 10);
+    for (let i = 0; i < 8; i++) applyAction(s, { t: 'upgrade', uid: m.uid, kind: 'speed' });
+    run(s, 10);
+    expect(s.inv['iron_dust']).toBe(1);
+  });
+});
+
+describe('saves from before the forcefield, gear and infuser changes', () => {
+  it('refunds removed machines and keeps enchantments, tanks and auto-feed', () => {
+    const s = createState(95) as unknown as Record<string, any> & GameState;
+    delete (s as Record<string, unknown>).gear;
+    s.inv = { diamond_sword: 1, fortron_capacitor: 1 };
+    s.wear = { 'equipped:diamond_sword': 12, 'work:diamond_sword': 1, hammer: 4 };
+    (s as Record<string, unknown>).enchStash = { 'equipped:diamond_sword': { sharpness: 2 } };
+    (s as Record<string, unknown>).shield = { fortron: 5, capacity: 50_000, up: true };
+    s.splits['factory'] = 77;
+    const blank = { fuel: null, input: null, burnLeft: 0, burnTotal: 0, out: [], sides: {}, speed: 0, energy: 0, status: 'idle', charge: 0, made: 0 };
+    (s.machines as unknown[]) = [
+      { ...blank, uid: 1, pos: 0, item: 'coercion_deriver', infuse: null, lanes: [], feeds: {} },
+      { ...blank, uid: 2, pos: 1, item: 'metallurgic_infuser', infuse: { type: 'tin', amount: 30 }, lanes: [{ queue: null, item: null, recipe: null, progress: 0, required: 0 }], feeds: { infuse: 'tin_dust' } },
+    ];
+    upgradeState(s);
+    expect(s.gear['diamond_sword']).toEqual([{ item: 'diamond_sword', damage: 12, ench: { sharpness: 2 }, work: 1 }]);
+    expect(s.wear).toEqual({ hammer: 4 });
+    expect(s.inv).toEqual({ diamond_sword: 1, steel_ingot: 10, focus_matrix: 5, energy_tablet: 2 });
+    expect(s.shield).toEqual({ up: true });
+    expect(s.machines).toHaveLength(1);
+    expect(s.machines[0]!.lanes[0]!.infuse).toEqual({ type: 'tin', amount: 30 });
+    expect(s.machines[0]!.feeds).toEqual({ inf0: 'tin_dust' });
+    expect(s.splits).toMatchObject({ smelter: 77, factory_upgrade: 77 });
+    const once = JSON.stringify(s);
+    expect(JSON.stringify(upgradeState(s))).toBe(once);
+    for (let i = 0; i < 5; i++) step(s);
   });
 });

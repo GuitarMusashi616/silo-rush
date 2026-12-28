@@ -109,7 +109,7 @@ describe('machine inputs on a phone', () => {
     const stock = Object.fromEntries([...ITEMS.keys()].filter((id) => !MACHINES.has(id)).map((id) => [id, 5]));
     const { s, m } = base('metallurgic_infuser', stock);
     tap(el('[data-load="infuse:tin_dust"]'));
-    expect(m.infuse).toEqual({ type: 'tin', amount: 50 });
+    expect(m.lanes[0]!.infuse).toEqual({ type: 'tin', amount: 50 });
     tap(el('[data-load="input:copper_ingot"]'));
     expect(makes(s, 'bronze_ingot')).toBe(true);
   });
@@ -126,7 +126,7 @@ describe('machine inputs on a phone', () => {
     tap(el('[data-load="infuse:coal"]'));
     expect(s.inv['coal'] ?? 0).toBe(0);
     tap(el('[data-load="infuse:tin_dust"]'));
-    expect(m.infuse).toEqual({ type: 'tin', amount: 20 });
+    expect(m.lanes[0]!.infuse).toEqual({ type: 'tin', amount: 20 });
     expect(s.inv['coal']).toBe(3);
   });
 
@@ -147,9 +147,9 @@ describe('right-clicking a slot adds one item', () => {
   it('coal into the infuse slot, one per click', () => {
     const { s, m } = base('metallurgic_infuser', { coal: 5 });
     rightClick(el(SIDE));
-    expect(m.infuse).toEqual({ type: 'carbon', amount: 10 });
+    expect(m.lanes[0]!.infuse).toEqual({ type: 'carbon', amount: 10 });
     rightClick(el(SIDE));
-    expect(m.infuse).toEqual({ type: 'carbon', amount: 20 });
+    expect(m.lanes[0]!.infuse).toEqual({ type: 'carbon', amount: 20 });
     expect(s.inv['coal']).toBe(3);
   });
 
@@ -157,9 +157,9 @@ describe('right-clicking a slot adds one item', () => {
     const { s, m } = base('metallurgic_infuser', { charcoal: 2, tin_dust: 2, copper_ingot: 2 });
     loadOne(SIDE, 'charcoal');
     rightClick(el(SIDE));
-    expect(m.infuse).toEqual({ type: 'carbon', amount: 20 });
+    expect(m.lanes[0]!.infuse).toEqual({ type: 'carbon', amount: 20 });
     rightClick(el(SIDE)); // no carbon left: the tank is not swapped
-    expect(m.infuse).toEqual({ type: 'carbon', amount: 20 });
+    expect(m.lanes[0]!.infuse).toEqual({ type: 'carbon', amount: 20 });
     expect(s.inv['tin_dust']).toBe(2);
   });
 
@@ -179,5 +179,42 @@ describe('right-clicking a slot adds one item', () => {
     rightClick(el(LANE));
     expect(m.lanes[0]!.queue).toEqual({ item: 'sand', n: 1 });
     expect(s.inv['iron_ore']).toBe(5);
+  });
+});
+
+describe('upgrades on a machine', () => {
+  const upgrade = (kind: string) => el(`[data-upgrade="${kind}"]`);
+
+  it('click adds, right-click takes out, also when none are left in storage', () => {
+    const { s, m } = base('crusher', { speed_upgrade: 1, energy_upgrade: 1 });
+    tap(upgrade('speed'));
+    tap(upgrade('energy'));
+    expect([m.speed, m.energy, s.inv['speed_upgrade']]).toEqual([1, 1, undefined]);
+    tap(upgrade('speed')); // none left: nothing happens
+    expect(m.speed).toBe(1);
+    rightClick(upgrade('speed'));
+    tap(el('[aria-label="Take out one energy upgrade"]'));
+    expect([m.speed, m.energy]).toEqual([0, 0]);
+    expect(s.inv).toMatchObject({ speed_upgrade: 1, energy_upgrade: 1 });
+  });
+
+  it('the arrow lists what the next machine takes and builds it', () => {
+    const { s, m } = base('enrichment_chamber', { basic_factory_upgrade: 1 });
+    const arrow = el('.x.up');
+    expect(arrow.title).toBe('Upgrade to Basic Enriching Factory\n1/1 Basic Factory Upgrade');
+    tap(arrow);
+    expect(m.item).toBe('basic_enriching_factory');
+    expect(s.inv['basic_factory_upgrade']).toBeUndefined();
+    expect(document.querySelectorAll('.lane')).toHaveLength(3);
+  });
+
+  it('dropping a factory upgrade on the card does the same', () => {
+    const { m } = base('metallurgic_infuser', { basic_factory_upgrade: 1 });
+    const data: Record<string, string> = { 'application/x-silo-item': 'basic_factory_upgrade' };
+    const drop = new Event('ondrop' in el('.machine') ? 'drop' : 'Drop', { bubbles: true, cancelable: true });
+    Object.assign(drop, { dataTransfer: { types: Object.keys(data), getData: (t: string) => data[t] ?? '' } });
+    act(() => void el('.machine').dispatchEvent(drop));
+    expect(m.item).toBe('basic_infusing_factory');
+    expect(document.querySelectorAll('.lane .fuel-slot')).toHaveLength(3);
   });
 });

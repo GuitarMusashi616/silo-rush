@@ -191,6 +191,7 @@ describe('duel', () => {
     expect(isAction({ t: 'craft', recipe: 'planks', times: 1 })).toBe(true);
     expect(isAction({ t: 'shelf', uid: 3, delta: -1 })).toBe(true);
     expect(isAction({ t: 'enchant', uid: 1, option: 2, target: { kind: 'tool', slot: 'pickaxe' } })).toBe(true);
+    expect(isAction({ t: 'equip', item: 'iron_sword', piece: -1 })).toBe(true);
     expect(isAction({ t: 'trash', item: 'dirt', n: -5 })).toBe(false);
     expect(isAction({ t: 'trash', item: '__proto__', n: 5 })).toBe(false);
     expect(isAction({ t: 'load', uid: 1, item: 'dirt', n: 0.5 })).toBe(false);

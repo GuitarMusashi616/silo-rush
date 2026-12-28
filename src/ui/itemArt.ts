@@ -29,6 +29,11 @@ function bucket(contents?: string): string {
   return `<path d="M6 10 L26 10 L23 28 L9 28 Z" fill="#b8bcc4" ${OL}/><path d="M6 10 Q16 2 26 10" stroke="#8a8e96" stroke-width="1.5" fill="none"/>${contents ? `<ellipse cx="16" cy="11" rx="9" ry="2.5" fill="${contents}"/>` : '<ellipse cx="16" cy="11" rx="9" ry="2.5" fill="#3a3c40"/>'}<path d="M9 14 L11 26" stroke="#e0e4ea" stroke-width="1.4"/>`;
 }
 
+/** Mekanism's Tier Installers: a wooden core in a coloured frame, with an up arrow. */
+function installer(frame: string): string {
+  return `<rect x="4" y="4" width="24" height="24" rx="4" fill="${frame}" ${OL}/><rect x="8" y="8" width="16" height="16" rx="2" fill="#c49a64" ${OL}/><path d="M16 9.5 L22 16 L18.5 16 L18.5 22 L13.5 22 L13.5 16 L10 16 Z" fill="#f4f4ee" ${OL}/>`;
+}
+
 function enchantedBook(cover: string, glint: string): string {
   return `<path d="M7 5 L24 5 L26 7 L26 28 L9 28 L7 26 Z" fill="${cover}" ${OL}/><path d="M24 5 L24 26 L7 26" stroke="#efe6cc" stroke-width="1.6" fill="none"/><rect x="11" y="9" width="10" height="5" rx="1" fill="#e8d8a0" opacity="0.85"/><path d="M8 20 L14 8 M13 26 L22 8 M19 27 L25 15" stroke="${glint}" stroke-width="1.6" opacity="0.65" stroke-linecap="round"/>`;
 }
@@ -116,6 +121,10 @@ const ART: Record<string, string | (() => string)> = {
   arrow: `<path d="M6 26 L24 8" stroke="#8a6034" stroke-width="2.2"/><path d="M24 8 L27 5 L28 11 Z M24 8 L21 4 L27 5 Z" fill="#c0c0c8" ${OL}/><path d="M6 26 L3 25 L7 22 Z M6 26 L7 29 L10 25 Z" fill="#f0f0f0" ${OL}/>`,
   brick: `<path d="M4 20 L8 12 L28 12 L28 20 L24 26 L4 26 Z" fill="#b04a30" ${OL}/><path d="M4 20 L24 20 L28 12 M24 20 L24 26" stroke="#1a1410" stroke-width="1" fill="none"/><path d="M8 13.5 L26 13.5" stroke="#d87a5a" stroke-width="1.4"/>`,
   nether_star: `<path d="M16 2 L19 12 L30 12 L21 18 L25 29 L16 22 L7 29 L11 18 L2 12 L13 12 Z" fill="#f4f4ff" ${OL}/><path d="M16 8 L18 14 L16 18 L14 14 Z" fill="#c8d8ff"/>`,
+
+  basic_factory_upgrade: installer('#3a8a3a'),
+  advanced_factory_upgrade: installer('#c4302a'),
+  elite_factory_upgrade: installer('#2ab8c4'),
 
   // ── Workstations ──────────────────────────────────────────────────────────
   anvil: `<path d="M3 7 L27 7 Q30 7 29 10 L22 12 L22 15 L19 17 L19 22 L25 24 L25 28 L7 28 L7 24 L13 22 L13 17 L10 15 L10 12 L5 11 Q2 10 3 7 Z" fill="#4a4a4e" ${OL}/><path d="M4 8 L27 8" stroke="#7a7a80" stroke-width="1.6"/><rect x="8" y="25" width="16" height="2" fill="#3a3a3e"/>`,

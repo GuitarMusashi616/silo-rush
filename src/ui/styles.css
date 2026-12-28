@@ -2085,6 +2085,7 @@ button.link {
 
 /* ── Instant tooltips ────────────────────────────────────────────────── */
 .tip {
+  white-space: pre-line;
   position: fixed;
   z-index: 100;
   max-width: 320px;
@@ -2291,6 +2292,42 @@ button.link {
   text-overflow: ellipsis;
   font-size: 12px;
 }
+/* The upgrade arrow stays in the background until it's hovered or affordable. */
+.x.up {
+  padding: 0 2px;
+  font-size: 12px;
+  opacity: 0.4;
+}
+.x.up.ready {
+  color: var(--ok);
+  opacity: 0.75;
+}
+.x.up:hover,
+.x.up:focus-visible {
+  opacity: 1;
+}
+.machine-head .x {
+  padding: 0 3px;
+}
+.lane.with-tank .bar {
+  min-width: 0;
+}
+.offer.plain .offer-name.combine {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font-size: 12px;
+}
+.offer.plain .combine .icon {
+  vertical-align: middle;
+}
+.offer.plain .combine .ench-tag {
+  margin-left: 0;
+}
+.btn.off {
+  opacity: 0.5;
+}
 .x.cfg.on {
   color: var(--accent);
 }
@@ -2324,6 +2361,13 @@ button.link {
   grid-template-columns: 52px 1fr 26px;
   align-items: center;
   gap: 5px;
+}
+.lane.with-tank {
+  grid-template-columns: 54px 48px minmax(0, 1fr) 22px;
+  gap: 4px;
+}
+.lane.with-tank > :is(.lane-in, .fuel-slot) {
+  min-width: 0;
 }
 .lane-in,
 .fuel-slot {
@@ -2564,6 +2608,10 @@ button.link {
   }
   .lane {
     grid-template-columns: 46px 1fr 20px;
+    gap: 3px;
+  }
+  .lane.with-tank {
+    grid-template-columns: 44px 42px minmax(0, 1fr) 20px;
     gap: 3px;
   }
   .lane-in {

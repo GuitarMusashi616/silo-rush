@@ -3,9 +3,11 @@ import { useState } from 'preact/hooks';
 import { getItem } from '../data/items';
 import { enchantLabel, MAX_SHELVES, parseBook } from '../data/enchants';
 import type { GameState, MachineInstance, ToolSlot } from '../core/state';
+import { FRESH, peekPiece, pieces } from '../core/inventory';
 import {
   ARMOR_SLOTS,
   bookQuote,
+  combineQuote,
   mergeQuote,
   enchantOffers,
   grindRefund,
@@ -186,6 +188,14 @@ export function AnvilBody({ store, state }: { store: GameStore; state: GameState
   const slot = chosen?.slot;
   const repair = slot ? repairQuote(state, slot) : null;
   const books = Object.entries(state.inv).filter(([id, n]) => n > 0 && parseBook(id));
+  // The same item in storage: a new one, or a used or enchanted piece.
+  const same = slot
+    ? [FRESH, ...pieces(state, slot.item).keys()].flatMap((piece) => {
+        const other = peekPiece(state, slot.item, piece);
+        const q = other && combineQuote(slot, other);
+        return q ? [{ piece, other, q }] : [];
+      })
+    : [];
   const cost = (c: number) => (c >= TOO_EXPENSIVE ? 'Too expensive!' : `${c}`);
   return (
     <div class="enchanter anvil">
@@ -206,6 +216,25 @@ export function AnvilBody({ store, state }: { store: GameStore; state: GameState
               {repair.units > 0 && <span class={`offer-cost ${repair.cost <= level ? '' : 'short'}`}>{cost(repair.cost)}</span>}
             </button>
           )}
+          {same.map(({ piece, other, q }) => {
+            const left = maxUses(getItem(other.item)) - other.damage;
+            const result = Object.entries(q.ench).map(([id, l]) => enchantLabel(id, l)).join(', ');
+            return (
+              <button
+                key={`same:${piece}`}
+                class="offer plain"
+                data-combine={piece}
+                title={`Uses up the one in storage\nResult: ${maxUses(getItem(slot.item)) - q.damage}/${maxUses(getItem(slot.item))} durability${result ? ` · ${result}` : ''}`}
+                disabled={q.cost > level || q.cost >= TOO_EXPENSIVE}
+                onClick={() => store.dispatch({ t: 'combine', target: chosen!.target, piece })}
+              >
+                <span class="offer-name combine">
+                  <Icon item={other.item} size={16} /> Combine with {piece === FRESH ? 'a new one' : `one at ${left}`} <EnchList ench={other.ench ?? {}} />
+                </span>
+                <span class={`offer-cost ${q.cost <= level ? '' : 'short'}`}>{cost(q.cost)}</span>
+              </button>
+            );
+          })}
           {books.map(([id, n]) => {
             const q = bookQuote(slot, id);
             if (!q) return null;

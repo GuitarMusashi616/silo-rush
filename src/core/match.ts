@@ -229,6 +229,11 @@ function pulseKills(match: Match, m: Missile, out: GameEvent[]): boolean {
   return true;
 }
 
+/** Damage the forcefield could absorb with the power stored right now. */
+export function shieldHp(p: GameState): number {
+  return p.shield.up ? Math.floor(p.power.stored / COMBAT.shieldJoulesPerHp) : 0;
+}
+
 const FLAMMABLE = (item: ItemId) => !!getItem(item).burnTicks;
 
 function impact(match: Match, m: Missile, out: GameEvent[]): void {
@@ -247,10 +252,13 @@ function impact(match: Match, m: Missile, out: GameEvent[]): void {
 
   let damage = wh.damage;
   let absorbed = 0;
+  let burnt = 0;
   if (damage > 0 && def.shield.up && !wh.breaching) {
-    absorbed = Math.min(damage, Math.floor(def.shield.fortron / COMBAT.fortronPerHp));
-    def.shield.fortron -= absorbed * COMBAT.fortronPerHp;
+    // The forcefield burns stored power first; whatever it can't pay for hits the base.
+    absorbed = Math.min(damage, shieldHp(def));
     damage -= absorbed;
+    burnt = absorbed > 0 && damage > 0 ? def.power.stored : absorbed * COMBAT.shieldJoulesPerHp;
+    def.power.stored -= burnt;
   }
   const blocked = wh.damage > 0 && damage === 0;
   damage = Math.min(damage, def.base.hp); // no overkill in the stats
@@ -281,10 +289,12 @@ function impact(match: Match, m: Missile, out: GameEvent[]): void {
   }
 
   const parts = blocked ? [`the forcefield absorbed all ${absorbed}`] : [`−${damage} HP`];
-  if (absorbed && !blocked) parts.push(`shield took ${absorbed}`);
+  if (absorbed && !blocked) parts.push(`the forcefield took ${absorbed}`);
   if (wrecked.length) parts.push(`wrecked ${wrecked.map(name).join(', ')}`);
   if (effectText) parts.push(effectText);
-  log(match, m.to, `💥 Hit by ${name(m.item)}: ${parts.join(' · ')}`, 'bad');
+  // Only the defender sees what it cost.
+  const cost = burnt > 0 ? [`it burned ${num(burnt)} J${def.power.stored === 0 ? ', all your power' : ''}`] : [];
+  log(match, m.to, `💥 Hit by ${name(m.item)}: ${[...parts, ...cost].join(' · ')}`, 'bad');
   log(match, m.from, `💥 Your ${name(m.item)} hit: ${parts.join(' · ')}`, 'good');
 
   if (def.base.hp <= 0 && match.winner === null) {
@@ -312,7 +322,6 @@ function applyEffect(match: Match, def: GameState, atk: GameState, effect: strin
       return `sickness for ${secs(power)}`;
     case 'emp':
       def.power.stored = 0;
-      def.shield.fortron = 0;
       def.emp.charge = 0;
       def.emp.pulse = 0;
       def.effects.offline = Math.max(def.effects.offline, COMBAT.empOfflineTicks);

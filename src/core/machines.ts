@@ -1,8 +1,8 @@
 // Machine and power-grid simulation, one tick at a time (20 ticks per second).
 //
 // The base is a grid BASE_COLS wide. Each machine has ports: its input lanes
-// (factories run 3, 5 or 7 side by side), fuel, the infuser's second input, a
-// hopper's or crate's contents, and its output. A port can face a side: an
+// (factories run 3, 5 or 7 side by side), an infuse tank per lane in infusers,
+// fuel, a hopper's or crate's contents, and its output. A port can face a side: an
 // input then takes from the neighbour there, and the output pushes into it.
 // A port can also auto-feed: it keeps topping itself up from storage.
 import { BALANCE } from '../data/balance';
@@ -12,8 +12,9 @@ import { ITEMS, getItem } from '../data/items';
 import { MACHINES, getMachine } from '../data/machines';
 import { MACHINE_RECIPE_BY_ID, PROCESS_BY_INPUT } from './crafting';
 import type { GameEvent } from './events';
-import { add, take } from './inventory';
+import { add, reachGoal, take } from './inventory';
 import type { GameState, Lane, MachineInstance, PortId, Side } from './state';
+import { factoryUpgradeError, MACHINE_UPGRADES } from './upgrades';
 import type { InfuseType, ItemId, MachineDef, MachineRecipe, Stack } from './types';
 
 export type Port = 'input' | 'fuel' | 'infuse' | 'store';
@@ -71,7 +72,6 @@ export function placeMachine(state: GameState, item: ItemId, events: GameEvent[]
     fuel: null,
     burnLeft: 0,
     burnTotal: 0,
-    infuse: null,
     lanes: def.kind === 'processor' ? Array.from({ length: Math.max(1, def.slots) }, newLane) : [],
     out: [],
     sides: {},
@@ -90,7 +90,7 @@ export function placeMachine(state: GameState, item: ItemId, events: GameEvent[]
 }
 
 function newLane(): Lane {
-  return { queue: null, item: null, recipe: null, progress: 0, required: 0 };
+  return { queue: null, infuse: null, item: null, recipe: null, progress: 0, required: 0 };
 }
 
 /** Move a machine to a cell; a machine already there swaps places with it. */
@@ -112,7 +112,7 @@ export function pickUpMachine(state: GameState, uid: number, events: GameEvent[]
   for (const lane of m.lanes) if (lane.queue) add(state, lane.queue.item, lane.queue.n);
   for (const o of m.out) add(state, o.item, o.n);
   cancelLanes(state, m);
-  if (m.infuse) unloadMachine(state, uid, 'infuse', []);
+  unloadMachine(state, uid, 'infuse', []);
   if (m.speed) add(state, 'speed_upgrade', m.speed);
   if (m.energy) add(state, 'energy_upgrade', m.energy);
   add(state, m.item, 1);
@@ -132,6 +132,11 @@ export function findRecipe(def: MachineDef, input: ItemId, infuse?: InfuseType |
   const list = PROCESS_BY_INPUT.get(`${def.process}:${input}`);
   if (!list) return undefined;
   return (infuse && list.find((r) => r.infuse?.type === infuse)) || list[0];
+}
+
+/** Does this machine infuse the item with that type? */
+function uses(def: MachineDef, input: ItemId, type: InfuseType): boolean {
+  return !!PROCESS_BY_INPUT.get(`${def.process}:${input}`)?.some((r) => r.infuse?.type === type);
 }
 
 function slotRecipe(slot: { recipe: string | null }): MachineRecipe | undefined {
@@ -162,7 +167,7 @@ export function slotFor(m: MachineInstance, item: ItemId): Port | null {
   }
   if (def.process === 'infusing' && it.infuse) {
     // Obsidian Dust with diamond in the tank is there to be infused itself.
-    return m.infuse && findRecipe(def, item, m.infuse.type)?.infuse?.type === m.infuse.type ? 'input' : 'infuse';
+    return m.lanes.some((l) => l.infuse && uses(def, item, l.infuse.type)) ? 'input' : 'infuse';
   }
   if (findRecipe(def, item)) return 'input';
   if (def.burnsFuel && it.burnTicks) return 'fuel';
@@ -192,8 +197,35 @@ function pickLane(m: MachineInstance, item: ItemId, from: Side | null = null): n
   // An empty lane: one set up for this item first, then one not set up for anything.
   i = m.lanes.findIndex((l, i) => !l.queue && m.feeds[`in${i}`] === item);
   if (i >= 0) return i;
-  i = m.lanes.findIndex((l, i) => !l.queue && !m.feeds[`in${i}`] && (!from || !m.sides[`in${i}`]));
-  return i;
+  const free = (l: Lane, i: number) => !l.queue && !m.feeds[`in${i}`] && (!from || !m.sides[`in${i}`]);
+  const def = getMachine(m.item)!;
+  if (def.process === 'infusing') {
+    // A lane whose tank holds what this item needs, then one whose tank is still empty.
+    i = m.lanes.findIndex((l, i) => free(l, i) && !!l.infuse && uses(def, item, l.infuse.type));
+    if (i < 0) i = m.lanes.findIndex((l, i) => free(l, i) && !l.infuse);
+    if (i >= 0) return i;
+  }
+  return m.lanes.findIndex(free);
+}
+
+/**
+ * The lane whose tank an infuse item should go into: one waiting for that
+ * type, else a tank that already holds it, else an empty one. -1 if none.
+ */
+function pickTank(m: MachineInstance, item: ItemId): number {
+  const def = getMachine(m.item)!;
+  const inf = getItem(item).infuse!;
+  const ok = (i: number) => {
+    const feed = m.feeds[`inf${i}`];
+    return !feed || getItem(feed).infuse?.type === inf.type;
+  };
+  const wanted = m.lanes.findIndex((l, i) => {
+    const input = l.queue?.item ?? l.item ?? m.feeds[`in${i}`];
+    return ok(i) && !l.infuse && !!input && uses(def, input, inf.type);
+  });
+  if (wanted >= 0) return wanted;
+  const same = m.lanes.findIndex((l, i) => ok(i) && l.infuse?.type === inf.type && l.infuse.amount + inf.amount <= BALANCE.infuseCapacity);
+  return same >= 0 ? same : m.lanes.findIndex((l, i) => ok(i) && !l.infuse);
 }
 
 /** Load up to n items from storage into a machine. Returns how many were loaded. */
@@ -211,17 +243,24 @@ export function loadMachine(state: GameState, uid: number, item: ItemId, n: numb
   if (target === 'infuse') {
     const inf = getItem(item).infuse;
     if (!inf) return 0;
-    if (m.infuse && m.infuse.amount > 0 && m.infuse.type !== inf.type) {
-      // Swap, like the other slots: the old infuse goes back to storage.
-      const fed = m.feeds.infuse;
-      unloadMachine(state, uid, 'infuse', events);
-      if (fed) m.feeds.infuse = item;
+    let i = lane ?? pickTank(m, item);
+    if (i < 0) {
+      if (m.lanes.some((l) => l.infuse?.type === inf.type)) return 0; // full of it already
+      i = 0;
     }
-    const room = Math.floor((BALANCE.infuseCapacity - (m.infuse?.amount ?? 0)) / inf.amount);
-    moved = Math.min(n, have, room);
+    const l = m.lanes[i];
+    if (!l) return 0;
+    if (l.infuse && l.infuse.type !== inf.type) {
+      // Swap, like the other slots: the old infuse goes back to storage.
+      const fed = m.feeds[`inf${i}`];
+      unloadMachine(state, uid, 'infuse', events, i);
+      if (fed) m.feeds[`inf${i}`] = item;
+    }
+    const held = l.infuse?.amount ?? 0;
+    moved = Math.min(n, have, Math.floor((BALANCE.infuseCapacity - held) / inf.amount));
     if (moved <= 0) return 0;
     take(state, item, moved);
-    m.infuse = { type: inf.type, amount: (m.infuse?.amount ?? 0) + moved * inf.amount };
+    l.infuse = { type: inf.type, amount: held + moved * inf.amount };
   } else if (target === 'input' && m.lanes.length > 0) {
     let i = lane ?? pickLane(m, item);
     if (i < 0) i = 0;
@@ -272,8 +311,8 @@ function cancelLanes(state: GameState, m: MachineInstance, only?: number): Stack
     add(state, slot.item, n);
     back.push({ item: slot.item, n });
     if (recipe?.infuse) {
-      const amount = (m.infuse?.type === recipe.infuse.type ? m.infuse.amount : 0) + recipe.infuse.amount;
-      if (!m.infuse || m.infuse.type === recipe.infuse.type) m.infuse = { type: recipe.infuse.type, amount: Math.min(BALANCE.infuseCapacity, amount) };
+      const amount = (slot.infuse?.type === recipe.infuse.type ? slot.infuse.amount : 0) + recipe.infuse.amount;
+      if (!slot.infuse || slot.infuse.type === recipe.infuse.type) slot.infuse = { type: recipe.infuse.type, amount: Math.min(BALANCE.infuseCapacity, amount) };
       else {
         // The tank was switched to another type meanwhile: give it back as an item.
         const src = infuseSources(recipe.infuse.type)[0];
@@ -331,18 +370,20 @@ export function unloadMachine(state: GameState, uid: number, slot: Port | 'out',
     }
     delete m.feeds.fuel;
   } else if (slot === 'infuse') {
-    if (m.infuse) {
+    for (const [i, l] of m.lanes.entries()) {
+      if (lane !== undefined && i !== lane) continue;
+      delete m.feeds[`inf${i}`];
+      if (!l.infuse) continue;
       // Infuse is stored as an amount, so it comes back as its basic item
       // (Coal for carbon, Redstone for redstone...). A partial item is lost.
-      const src = infuseSources(m.infuse.type)[0];
-      const n = src ? Math.floor(m.infuse.amount / src.amount) : 0;
+      const src = infuseSources(l.infuse.type)[0];
+      const n = src ? Math.floor(l.infuse.amount / src.amount) : 0;
       if (src && n > 0) {
         add(state, src.item, n);
         give({ item: src.item, n });
       }
-      m.infuse = null;
+      l.infuse = null;
     }
-    delete m.feeds.infuse;
   } else if (slot === 'out') {
     for (const o of m.out) {
       add(state, o.item, o.n);
@@ -376,11 +417,13 @@ export function setFeed(state: GameState, uid: number, port: PortId, item: ItemI
 }
 
 function portKind(port: PortId): Port {
+  if (/^inf\d+$/.test(port)) return 'infuse';
   return /^in\d+$/.test(port) ? 'input' : (port as Port);
 }
 
+/** The lane an input (in2) or an infuse tank (inf2) belongs to. */
 function laneIndex(port: PortId): number {
-  return Number(port.slice(2));
+  return Number(port.replace(/^\D+/, ''));
 }
 
 export function installUpgrade(state: GameState, uid: number, kind: 'speed' | 'energy', events: GameEvent[]): void {
@@ -394,6 +437,58 @@ export function installUpgrade(state: GameState, uid: number, kind: 'speed' | 'e
   if (m[kind] >= BALANCE.maxUpgrades) return;
   if (!take(state, `${kind}_upgrade`, 1)) return;
   m[kind]++;
+  retime(m, def);
+  events.push({ type: 'loaded', uid, stack: { item: `${kind}_upgrade`, n: 1 }, slot: 'input' });
+}
+
+/** Take one speed or energy upgrade back out. */
+export function removeUpgrade(state: GameState, uid: number, kind: 'speed' | 'energy', events: GameEvent[]): void {
+  const m = state.machines.find((x) => x.uid === uid);
+  if (!m || (kind !== 'speed' && kind !== 'energy') || !(m[kind] > 0)) return;
+  m[kind]--;
+  retime(m, getMachine(m.item)!);
+  add(state, `${kind}_upgrade`, 1);
+  events.push({ type: 'unloaded', uid, stack: { item: `${kind}_upgrade`, n: 1 } });
+}
+
+/** A new speed counts at once, also for what's already in progress (as in Mekanism). */
+function retime(m: MachineInstance, def: MachineDef): void {
+  for (const l of m.lanes) if (l.item !== null) l.required = opTime(def, m);
+}
+
+/**
+ * Turn a machine into the next one up where it stands: a furnace into an
+ * Energized Smelter, that into a Basic Smelting Factory, and so on. It keeps
+ * its contents, progress, sides, auto-feed and upgrades.
+ */
+export function upgradeMachine(state: GameState, uid: number, events: GameEvent[], using?: ItemId): void {
+  const m = state.machines.find((x) => x.uid === uid);
+  if (!m) return;
+  const error = using ? factoryUpgradeError(m.item, using) : null;
+  if (error) return void events.push({ type: 'error', message: error });
+  const up = MACHINE_UPGRADES.get(m.item);
+  if (!up) return void events.push({ type: 'error', message: `${getItem(m.item).name} has no upgrade` });
+  const missing = up.needs.filter((s) => (state.inv[s.item] ?? 0) < s.n);
+  if (missing.length) {
+    const list = missing.map((s) => `${s.n - (state.inv[s.item] ?? 0)} ${getItem(s.item).name}`).join(', ');
+    events.push({ type: 'error', message: `${getItem(up.to).name}: you still need ${list}` });
+    return;
+  }
+  for (const s of up.needs) take(state, s.item, s.n);
+  const def = getMachine(up.to)!;
+  if (!def.burnsFuel && m.lanes.length > 0) {
+    // A furnace's fuel, and the furnace itself, aren't part of the electric one.
+    unloadMachine(state, uid, 'fuel', events);
+    delete m.sides.fuel;
+    m.burnLeft = 0;
+    m.burnTotal = 0;
+    if (getMachine(m.item)!.burnsFuel) add(state, m.item, 1);
+  }
+  m.item = up.to;
+  while (m.lanes.length < def.slots) m.lanes.push(newLane());
+  retime(m, def);
+  events.push({ type: 'upgraded', uid, item: m.item });
+  reachGoal(state, m.item, 1, events);
 }
 
 /** Joules per tick one active lane of this machine draws. */
@@ -426,12 +521,13 @@ interface FeedSlot {
 function feedSlot(m: MachineInstance, def: MachineDef, port: PortId, item: ItemId): FeedSlot | null {
   const at = (have: number, target: number, storage = false): FeedSlot | null =>
     target > 0 ? { m, port, have, target, low: have <= target / 2, storage } : null;
-  if (port === 'infuse') {
+  if (portKind(port) === 'infuse') {
     const inf = getItem(item).infuse;
-    if (!inf || (m.infuse && m.infuse.type !== inf.type)) return null; // let another type run out first
+    const tank = m.lanes[laneIndex(port)]?.infuse;
+    if (!inf || !m.lanes[laneIndex(port)] || (tank && tank.type !== inf.type)) return null; // let another type run out first
     // A small buffer, not a full tank, so one machine doesn't drain storage.
     const want = Math.min(BALANCE.infuseCapacity, BALANCE.feedInfuse);
-    return at(Math.floor((m.infuse?.amount ?? 0) / inf.amount), Math.floor(want / inf.amount));
+    return at(Math.floor((tank?.amount ?? 0) / inf.amount), Math.floor(want / inf.amount));
   }
   if (port === 'fuel') {
     if (m.fuel && m.fuel.item !== item) return null;
@@ -451,7 +547,7 @@ function fill(state: GameState, slot: FeedSlot, item: ItemId, n: number, events:
   const { m, port } = slot;
   const kind = portKind(port);
   if (kind === 'infuse') {
-    loadMachine(state, m.uid, item, n, events, 'infuse');
+    loadMachine(state, m.uid, item, n, events, 'infuse', laneIndex(port));
   } else if (kind === 'store') {
     loadMachine(state, m.uid, item, n, events, getMachine(m.item)!.kind === 'enchanter' ? 'input' : 'store');
   } else if (kind === 'fuel') {
@@ -539,9 +635,11 @@ function accept(m: MachineInstance, item: ItemId, n: number, from: Side | null, 
   }
   if (kind === 'infuse') {
     const inf = getItem(item).infuse!;
-    if (m.infuse && m.infuse.amount > 0 && m.infuse.type !== inf.type) return 0;
-    const k = Math.min(n, Math.floor((BALANCE.infuseCapacity - (m.infuse?.amount ?? 0)) / inf.amount));
-    if (k > 0) m.infuse = { type: inf.type, amount: (m.infuse?.amount ?? 0) + k * inf.amount };
+    const l = m.lanes[port ? laneIndex(port) : pickTank(m, item)];
+    if (!l || (l.infuse && l.infuse.type !== inf.type)) return 0;
+    const held = l.infuse?.amount ?? 0;
+    const k = Math.min(n, Math.floor((BALANCE.infuseCapacity - held) / inf.amount));
+    if (k > 0) l.infuse = { type: inf.type, amount: held + k * inf.amount };
     return Math.max(0, k);
   }
   if (m.lanes.length === 0) return 0;
@@ -701,9 +799,6 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
     const def = MACHINES.get(m.item)!;
     if (def.defense && !first.has(def.defense)) first.set(def.defense, m);
   }
-  const hasProjector = first.has('projector');
-  const capOf = (m?: MachineInstance) => (m && MACHINES.get(m.item)!.capacity) ?? 0;
-  const shieldCap = capOf(first.get('projector')) + capOf(first.get('capacitor'));
   if (!first.has('emp')) state.emp.charge = 0;
   for (const m of state.machines) {
     const def = MACHINES.get(m.item)!;
@@ -720,11 +815,7 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
       let want = 0;
       if (def.defense === 'radar') want = def.usage;
       else if (def.defense === 'emp') want = Math.min(def.usage, (def.capacity ?? 0) - state.emp.charge);
-      else if (def.defense === 'deriver' && hasProjector && state.shield.fortron < shieldCap) want = def.usage;
-      if (def.defense === 'capacitor' || def.defense === 'projector') {
-        m.status = state.shield.fortron > 0 ? 'running' : first.has('deriver') ? 'charging' : 'no-fortron';
-      }
-      else if (want === 0) m.status = def.defense === 'emp' ? 'ready' : 'idle';
+      if (want === 0) m.status = 'ready'; // a charged EMP Tower, or the forcefield
       if (want > 0) {
         demand += want;
         defenses.push({ m, def, want });
@@ -784,24 +875,18 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
     if (ratio > 0) advance(state, m, ratio, events);
   }
 
-  // 5. Defenses: radar needs full power, the EMP Tower charges, the deriver makes fortron.
+  // 5. Defenses: radar needs full power, the EMP Tower charges.
   for (const { m, def, want } of defenses) {
     const got = Math.floor((want * ratio) / 1000);
     if (def.defense === 'radar') m.status = ratio >= 1000 ? 'running' : 'no-power';
     else if (def.defense === 'emp') {
       state.emp.charge = Math.min(def.capacity ?? 0, state.emp.charge + got);
       m.status = got > 0 ? 'charging' : 'no-power';
-    } else if (def.defense === 'deriver') {
-      state.shield.fortron += Math.floor((COMBAT.deriverOutput * ratio) / 1000);
-      m.status = got > 0 ? 'running' : 'no-power';
     }
   }
   for (const m of state.machines) if (m.item === 'emp_tower') m.charge = state.emp.charge;
-  const sh = state.shield;
-  sh.capacity = shieldCap;
-  sh.up = hasProjector && !offline && sh.fortron > 0;
-  if (sh.up) sh.fortron -= Math.min(sh.fortron, COMBAT.projectorUpkeep);
-  sh.fortron = Math.min(sh.fortron, sh.capacity);
+  // The forcefield draws nothing until something hits it (match.ts).
+  state.shield.up = first.has('projector') && !offline;
 
   // 6. Items move between neighbours.
   stepTransfers(state);
@@ -833,12 +918,12 @@ function startLanes(m: MachineInstance, def: MachineDef): void {
   for (const lane of m.lanes) {
     const q = lane.queue;
     if (lane.item !== null || !q) continue;
-    const recipe = findRecipe(def, q.item, m.infuse?.type);
+    const recipe = findRecipe(def, q.item, lane.infuse?.type);
     if (!recipe || q.n < recipe.in.n) continue;
     if (recipe.infuse) {
-      if (!m.infuse || m.infuse.type !== recipe.infuse.type || m.infuse.amount < recipe.infuse.amount) continue;
-      m.infuse.amount -= recipe.infuse.amount;
-      if (m.infuse.amount === 0) m.infuse = null;
+      if (!lane.infuse || lane.infuse.type !== recipe.infuse.type || lane.infuse.amount < recipe.infuse.amount) continue;
+      lane.infuse.amount -= recipe.infuse.amount;
+      if (lane.infuse.amount === 0) lane.infuse = null;
     }
     q.n -= recipe.in.n;
     lane.item = q.item;

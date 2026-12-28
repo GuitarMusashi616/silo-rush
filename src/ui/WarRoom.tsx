@@ -5,7 +5,7 @@ import { getItem } from '../data/items';
 import { MACHINES } from '../data/machines';
 import { canAssemble } from '../core/launchers';
 import { hasRadar, pulseReady } from '../core/machines';
-import { visibleMissiles, type Match, type Missile } from '../core/match';
+import { shieldHp, visibleMissiles, type Match, type Missile } from '../core/match';
 import type { GameState, Silo } from '../core/state';
 import { Bar, Icon, Panel } from './common';
 import { fmt, fmtTime } from './format';
@@ -104,6 +104,8 @@ function EmpButton({ store, state }: { store: GameStore; state: GameState }) {
   );
 }
 
+const hasForcefield = (p: GameState) => p.machines.some((m) => m.item === 'forcefield_projector');
+
 function BaseHp({ label, p, you = false }: { label: string; p: GameState; you?: boolean }) {
   const pct = p.base.hp / p.base.maxHp;
   return (
@@ -115,14 +117,11 @@ function BaseHp({ label, p, you = false }: { label: string; p: GameState; you?: 
         </span>
       </div>
       <Bar value={p.base.hp} max={p.base.maxHp} kind={pct < 0.3 ? 'hp-low' : 'hp'} />
-      {p.shield.capacity > 0 && (
-        <div class="shield-row" title="Forcefield: fortron absorbs 1 HP of damage per 250">
-          <span class="tiny">🛡 {p.shield.up ? 'Shield up' : 'Shield down'}</span>
-          <Bar value={p.shield.fortron} max={p.shield.capacity} kind="shield" label={`${fmt(Math.floor(p.shield.fortron / COMBAT.fortronPerHp))} HP`} />
+      {hasForcefield(p) && (
+        <div class="shield-row" title={`Forcefield: burns ${fmt(COMBAT.shieldJoulesPerHp)} J of stored power per HP it absorbs`}>
+          <span class="tiny">🛡 {p.shield.up ? 'Forcefield up' : 'Forcefield down'}</span>
+          <Bar value={p.power.stored} max={p.power.capacity || 1} kind="shield" label={`${fmt(shieldHp(p))} HP`} />
         </div>
-      )}
-      {you && p.shield.capacity > 0 && p.shield.fortron === 0 && !p.machines.some((m) => m.item === 'coercion_deriver') && (
-        <span class="bad-text tiny">No fortron: build a Coercion Deriver</span>
       )}
     </div>
   );
@@ -234,7 +233,7 @@ function Base({ x, p, color, enemy = false }: { x: number; p: GameState; color: 
         <path d="M28 0L35 -45L42 0M27 -30H43M29 -36H41"/>
         <circle cx="35" cy="-46" r="5" fill="#cffaff"/>
       </g>}
-      {p.shield.capacity > 0 && <path d="M-76 0A76 76 0 0 1 76 0" fill="#54dbff" fill-opacity={p.shield.up ? .14 : 0} stroke={p.shield.up ? '#69edff' : '#677a90'} stroke-width="2" stroke-dasharray={p.shield.up ? 'none' : '4 5'}/>}
+      {hasForcefield(p) && <path d="M-76 0A76 76 0 0 1 76 0" fill="#54dbff" fill-opacity={p.shield.up ? .14 : 0} stroke={p.shield.up ? '#69edff' : '#677a90'} stroke-width="2" stroke-dasharray={p.shield.up ? 'none' : '4 5'}/>}
     </g>
     {silo && <g transform="scale(.78)"><Gantry s={silo}/></g>}
     {stock.slice(0,7).map((id,i) => <foreignObject key={id} x={dir * (i*26-57)-12} y="6" width="25" height="26"><Icon item={id} size={24}/></foreignObject>)}

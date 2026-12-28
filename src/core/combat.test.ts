@@ -224,52 +224,57 @@ describe('defenses', () => {
     expect(texts()).toMatch(/Hit by Shrapnel Missile/);
   });
 
-  it('a projector without a deriver says so, and extra parts are spares', () => {
+  /** Player 1 behind a forcefield, hit by one missile with `stored` joules banked and no generators. */
+  function shielded(stored: number, missile: string, tier = 1) {
     const m = quietMatch();
-    power(m, 1);
+    power(m, 0, 2_000_000);
+    power(m, 1, 0);
     const def = m.players[1]!;
-    const place = (item: string) => {
+    for (const item of ['elite_energy_cube', 'forcefield_projector']) {
       give(def, item);
       matchApply(m, 1, { t: 'place', item });
-    };
-    place('forcefield_projector');
-    run(m, 1);
-    expect(def.machines.find((x) => x.item === 'forcefield_projector')!.status).toBe('no-fortron');
-    place('forcefield_projector');
-    place('fortron_capacitor');
-    place('fortron_capacitor');
-    place('coercion_deriver');
-    place('coercion_deriver');
-    run(m, 10);
-    expect(def.shield.capacity).toBe(150_000);
-    expect(def.shield.up).toBe(true);
-    expect(def.machines.filter((x) => x.status === 'spare')).toHaveLength(3);
+    }
+    launch(m, 0, missile, tier);
+    while (m.missiles.length) {
+      def.power.stored = stored;
+      run(m, 1);
+    }
+    return { m, def };
+  }
+
+  it('the forcefield burns all your power to stop a small part of a hit', () => {
+    const { m, def } = shielded(2_000_000, 'condensed_missile');
+    expect(def.base.hp).toBe(1000 - (60 - 20));
+    expect(def.power.stored).toBe(0);
+    expect(m.log.some((l) => l.side === 1 && /all your power/.test(l.text))).toBe(true);
+    expect(m.log.some((l) => l.side === 0 && /power|burned/.test(l.text))).toBe(false);
   });
 
-  it('the forcefield absorbs damage with fortron; breaching goes through', () => {
+  it('a big enough bank stops a small missile and keeps the change', () => {
+    const { def } = shielded(1_000_000 * 8, 'condensed_missile');
+    expect(def.base.hp).toBe(1000);
+    expect(def.power.stored).toBe(8_000_000 - 60 * COMBAT.shieldJoulesPerHp);
+  });
+
+  it('breaching missiles go through it, and it draws nothing when idle', () => {
+    const { def } = shielded(2_000_000, 'breaching_missile', 1);
+    expect(def.base.hp).toBe(850);
+    expect(def.power.stored).toBe(2_000_000);
+    expect(def.power.demanded).toBe(0);
+  });
+
+  it('a steady status: the forcefield never flickers, and extra ones are spares', () => {
     const m = quietMatch();
-    power(m, 0);
     power(m, 1);
     const def = m.players[1]!;
-    for (const it of ['forcefield_projector', 'coercion_deriver']) {
-      give(def, it);
-      matchApply(m, 1, { t: 'place', item: it });
+    give(def, 'forcefield_projector', 2);
+    for (let i = 0; i < 2; i++) matchApply(m, 1, { t: 'place', item: 'forcefield_projector' });
+    const seen = new Set<string>();
+    for (let i = 0; i < 100; i++) {
+      run(m, 1);
+      seen.add(def.machines.filter((x) => x.item === 'forcefield_projector').map((x) => x.status).join());
     }
-    run(m, 1);
-    def.shield.fortron = 50_000;
-    launch(m, 0, 'condensed_missile');
-    run(m, 800);
-    expect(def.base.hp).toBe(1000);
-    expect(def.shield.fortron).toBeLessThan(50_000 - 60 * COMBAT.fortronPerHp + 800 * COMBAT.deriverOutput);
-
-    const m2 = quietMatch();
-    power(m2, 0, 2_000_000);
-    m2.players[1] = def;
-    def.shield.fortron = 50_000;
-    const ev = launch(m2, 0, 'breaching_missile', 1);
-    expect(ev[0]?.type).toBe('launched');
-    run(m2, 1000);
-    expect(def.base.hp).toBe(850);
+    expect([...seen]).toEqual(['ready,spare']);
   });
 });
 

@@ -69,16 +69,19 @@ export interface MachineSlot {
 /** One input of a processor: its queue and the operation it feeds. Factories have 3, 5 or 7. */
 export interface Lane extends MachineSlot {
   queue: Stack | null;
+  /** Infusers: this lane's own infuse tank. */
+  infuse: { type: InfuseType; amount: number } | null;
 }
 
 /** A side of a machine in the base grid. */
 export type Side = 'up' | 'down' | 'left' | 'right';
 
 /**
- * A machine's ports: each input lane (in0, in1...), the fuel, the infuser's
- * second input, a hopper's or crate's contents (store) and the output (out).
+ * A machine's ports: each input lane (in0, in1...), each lane's infuse tank in
+ * an infuser (inf0, inf1...), the fuel, a hopper's or crate's contents (store)
+ * and the output (out).
  */
-export type PortId = `in${number}` | 'fuel' | 'infuse' | 'store' | 'out';
+export type PortId = `in${number}` | `inf${number}` | 'fuel' | 'store' | 'out';
 
 export interface MachineInstance {
   uid: number;
@@ -91,7 +94,6 @@ export interface MachineInstance {
   fuel: Stack | null;
   burnLeft: number;
   burnTotal: number;
-  infuse: { type: InfuseType; amount: number } | null;
   /** Processors: one per parallel operation. */
   lanes: Lane[];
   /** Finished items waiting to move to a neighbour (only when the output has a side or a neighbour pulls). */
@@ -103,7 +105,7 @@ export interface MachineInstance {
   speed: number;
   energy: number;
   /** Status for the UI. */
-  status: 'idle' | 'running' | 'no-power' | 'no-fuel' | 'no-infuse' | 'no-input' | 'charging' | 'ready' | 'offline' | 'blocked' | 'standby' | 'spare' | 'no-fortron';
+  status: 'idle' | 'running' | 'no-power' | 'no-fuel' | 'no-infuse' | 'no-input' | 'charging' | 'ready' | 'offline' | 'blocked' | 'standby' | 'spare';
   /** EMP Tower: the base's shared charge in joules (see GameState.emp). */
   charge: number;
   /** Output produced in total (for the card). */
@@ -136,13 +138,13 @@ export interface GameState {
   rng: number;
   tick: number;
   inv: Record<ItemId, number>;
+  /** Used or enchanted pieces in storage, by item. They're part of the count in `inv` (see inventory.ts). */
+  gear: Record<ItemId, ToolSlot[]>;
   /** Durability used on the top instance of crafting tools held in inventory (hammer, flint and steel). */
   wear: Record<ItemId, number>;
   equipped: Partial<Record<ToolKind, ToolSlot>>;
   armor: Partial<Record<ArmorSlot, ToolSlot>>;
   player: Player;
-  /** Enchantments of gear put back in storage, keyed like `wear` ("equipped:<item>"). */
-  enchStash: Record<string, Record<string, number>>;
   /** Picks the Enchanting Table's offers; changes after each enchant (like vanilla 1.8's seed). */
   enchantSeed: number;
   fight?: Fight | null;
@@ -161,13 +163,13 @@ export interface GameState {
   silos: Silo[];
   /** Ticks left on status effects from enemy warheads. */
   effects: { sick: number; offline: number; offlineCause: string };
-  /** Forcefield: fortron stored, capacity, and whether it's projected. */
-  shield: { fortron: number; capacity: number; up: boolean };
+  /** Is a forcefield projected? It burns stored power to absorb damage (see match.ts). */
+  shield: { up: boolean };
   /** All EMP Towers share one charge (J). `pulse`: ticks left on a triggered pulse. */
   emp: { charge: number; pulse: number };
   combat: { fired: number; hits: number; intercepted: number; damageDealt: number };
   /** The last stack thrown away, so it can be undone for a short while. */
-  lastTrash?: { item: ItemId; n: number; tick: number } | null;
+  lastTrash?: { item: ItemId; n: number; tick: number; gear?: ToolSlot[] } | null;
 }
 
 export function createState(seed: number): GameState {
@@ -178,11 +180,11 @@ export function createState(seed: number): GameState {
     rng: s,
     tick: 0,
     inv: {},
+    gear: {},
     wear: {},
     equipped: {},
     armor: {},
     player: newPlayer(),
-    enchStash: {},
     fight: null,
     finds: {},
     biomes: {},
@@ -203,7 +205,7 @@ export function createState(seed: number): GameState {
     base: { hp: COMBAT.baseHp, maxHp: COMBAT.baseHp },
     silos: [],
     effects: { sick: 0, offline: 0, offlineCause: '' },
-    shield: { fortron: 0, capacity: 0, up: false },
+    shield: { up: false },
     emp: { charge: 0, pulse: 0 },
     combat: { fired: 0, hits: 0, intercepted: 0, damageDealt: 0 },
   };
@@ -218,13 +220,23 @@ export function upgradeState(s: GameState): GameState {
   s.armor ??= {};
   s.emp ??= { charge: 0, pulse: 0 };
   s.player ??= newPlayer();
-  s.enchStash ??= {};
+  upgradeGear(s);
+  s.shield = { up: s.shield?.up ?? false };
   s.enchantSeed ??= (s.seed * 2654435761) >>> 0;
   s.finds ??= {};
   s.biomes ??= {};
   // Wherever you already are stays open.
   for (const [ctx, g] of Object.entries(s.gather)) s.biomes[`${ctx}:${g.zone}`] = true;
+  refundRemoved(s);
   upgradeMachines(s);
+  // The factory goal became the Energized Smelter and the Basic Factory Upgrade.
+  const factory = s.splits['factory'];
+  const smelter = /^energized_smelter$|_smelting_factory$/;
+  if (s.machines.some((m) => smelter.test(m.item)) || Object.keys(s.inv).some((id) => smelter.test(id))) s.splits['smelter'] ??= factory ?? s.tick;
+  if (factory !== undefined) {
+    s.splits['smelter'] ??= factory;
+    s.splits['factory_upgrade'] ??= factory;
+  }
   // The Night Fields became the Plains.
   if (s.gather.hunting.zone === 'night') s.gather.hunting = { zone: 'plains', target: null, progress: 0 };
   return s;
@@ -234,9 +246,49 @@ export function count(state: GameState, item: ItemId): number {
   return state.inv[item] ?? 0;
 }
 
+function renamePort(ports: Partial<Record<string, unknown>>): void {
+  if (ports['infuse'] !== undefined) ports['inf0'] = ports['infuse'];
+  delete ports['infuse'];
+}
+
+/** Saves that remembered the wear and enchantments of only one stored piece per item. */
+function upgradeGear(s: GameState): void {
+  const old = s as GameState & { enchStash?: Record<string, Record<string, number>> };
+  const stash = old.enchStash ?? {};
+  delete old.enchStash;
+  if (s.gear) return;
+  s.gear = {};
+  for (const key of new Set([...Object.keys(s.wear), ...Object.keys(stash)])) {
+    if (!key.startsWith('equipped:')) continue;
+    const item = key.slice('equipped:'.length);
+    const slot: ToolSlot = { item, damage: s.wear[key] ?? 0 };
+    if (stash[key]) slot.ench = stash[key];
+    if (s.wear[`work:${item}`]) slot.work = s.wear[`work:${item}`];
+    delete s.wear[key];
+    delete s.wear[`work:${item}`];
+    if ((s.inv[item] ?? 0) > 0 && (slot.damage || slot.ench || slot.work)) s.gear[item] = [slot];
+  }
+}
+
+/** Machines the forcefield no longer needs, and what they were made of. */
+export const REMOVED: Record<ItemId, Record<ItemId, number>> = {
+  coercion_deriver: { steel_ingot: 6, focus_matrix: 1, energy_tablet: 1 },
+  fortron_capacitor: { steel_ingot: 4, focus_matrix: 4, energy_tablet: 1 },
+};
+
+function refundRemoved(s: GameState): void {
+  if (s.lastTrash && REMOVED[s.lastTrash.item]) s.lastTrash = null;
+  for (const [item, parts] of Object.entries(REMOVED)) {
+    const n = (s.inv[item] ?? 0) + s.machines.filter((m) => m.item === item).length;
+    s.machines = s.machines.filter((m) => m.item !== item);
+    delete s.inv[item];
+    if (n > 0) for (const [part, k] of Object.entries(parts)) s.inv[part] = (s.inv[part] ?? 0) + k * n;
+  }
+}
+
 /** Saves from before lanes, sides and the base grid; the Logistical Sorter is gone (refunded). */
 function upgradeMachines(s: GameState): void {
-  const old = s.machines as unknown as Array<MachineInstance & { slots?: MachineSlot[]; feedItem?: ItemId | null; autoFeed?: boolean }>;
+  const old = s.machines as unknown as Array<MachineInstance & { slots?: MachineSlot[]; feedItem?: ItemId | null; autoFeed?: boolean; infuse?: Lane['infuse'] }>;
   s.machines = [];
   for (const [i, m] of old.entries()) {
     if (m.item === 'logistical_sorter') {
@@ -247,7 +299,7 @@ function upgradeMachines(s: GameState): void {
     }
     if (!m.lanes) {
       const slots = m.slots ?? [];
-      m.lanes = slots.map((x) => ({ ...x, queue: null }));
+      m.lanes = slots.map((x) => ({ ...x, queue: null, infuse: null }));
       // The old shared input queue goes to the first lane; the enchanting table keeps its shelves.
       if (m.lanes.length > 0 && m.input) {
         m.lanes[0]!.queue = m.input;
@@ -262,6 +314,12 @@ function upgradeMachines(s: GameState): void {
     m.out ??= [];
     m.sides ??= {};
     m.feeds ??= {};
+    // The infuser's tank moved into its lane.
+    for (const l of m.lanes) l.infuse ??= null;
+    if (m.infuse && m.lanes[0]) m.lanes[0].infuse = m.infuse;
+    delete m.infuse;
+    renamePort(m.feeds);
+    renamePort(m.sides);
     s.machines.push(m);
   }
   if (s.inv['logistical_sorter']) {

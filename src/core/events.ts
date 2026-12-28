@@ -11,6 +11,7 @@ export type GameEvent =
   | { type: 'machineOutput'; uid: number; produced: Stack; consumed: Stack }
   | { type: 'placed'; uid: number; item: ItemId }
   | { type: 'pickedUp'; uid: number; item: ItemId }
+  | { type: 'upgraded'; uid: number; item: ItemId }
   | { type: 'loaded'; uid: number; stack: Stack; slot: 'input' | 'fuel' | 'infuse' }
   | { type: 'unloaded'; uid: number; stack: Stack }
   | { type: 'trashed'; item: ItemId; n: number }

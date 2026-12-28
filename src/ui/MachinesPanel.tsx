@@ -4,7 +4,11 @@ import { getItem } from '../data/items';
 import { getMachine, MACHINES } from '../data/machines';
 import { MACHINE_RECIPE_BY_ID, PROCESS_BY_INPUT } from '../core/crafting';
 import { MACHINE_RECIPES } from '../data/recipes';
-import { findRecipe, fits, infuseSources, isDay, portCap, slotFor, type Port } from '../core/machines';
+import { COMBAT } from '../data/combat';
+import type { Action } from '../core/game';
+import { findRecipe, fits, infuseSources, isDay, opTime, portCap, slotFor, slotUsage, type Port } from '../core/machines';
+import { shieldHp } from '../core/match';
+import { FACTORY_UPGRADES, factoryUpgradeError, MACHINE_UPGRADES } from '../core/upgrades';
 import type { GameState, MachineInstance, PortId, Side } from '../core/state';
 import type { MachineDef } from '../core/types';
 import { useLayoutEffect, useEffect, useRef, useState } from 'preact/hooks';
@@ -25,8 +29,10 @@ const ORE_BONUS: Record<string, number> = { iron_ore: 60, osmium_ore: 60, copper
 const FUEL_SCORE: Record<string, number> = { coal: 500, charcoal: 480, planks: 150, log: 140, stick: 60, sapling: 20 };
 
 /** Port colours, like Mekanism's side configuration: each port's slot and the sides it faces share a colour. */
-export const PORT_COLOR: Record<string, string> = { in: '#e04848', infuse: '#e0c040', fuel: '#e0862a', store: '#a070e0', out: '#3a8ae0' };
-const colorOf = (port: PortId) => PORT_COLOR[/^in\d+$/.test(port) ? 'in' : port]!;
+export const PORT_COLOR: Record<string, string> = { in: '#e04848', inf: '#e0c040', fuel: '#e0862a', store: '#a070e0', out: '#3a8ae0' };
+const colorOf = (port: PortId) => PORT_COLOR[port.replace(/\d+$/, '')]!;
+/** The lane of an input (in2) or an infuse tank (inf2). */
+const laneOf = (port: PortId) => Number(port.replace(/^\D+/, ''));
 
 const SIDE_ARROW: Record<Side, string> = { up: '↑', right: '→', down: '↓', left: '←' };
 const SIDE_ORDER: Side[] = ['up', 'right', 'down', 'left'];
@@ -40,18 +46,17 @@ function loadScore(m: MachineInstance, def: MachineDef, id: string, slot: Port, 
   if (slot === 'store') return 300;
   if (slot === 'infuse') {
     const type = item.infuse?.type;
-    const lane = m.lanes[0];
-    const loaded = lane?.queue?.item ?? lane?.item ?? m.feeds.in0;
+    const loaded = m.lanes.map((l, i) => l.queue?.item ?? l.item ?? m.feeds[`in${i}`]);
     const uses = MACHINE_RECIPES.filter((r) => r.process === def.process && r.infuse?.type === type);
     let score = 300;
     if (uses.some((r) => (inv[r.in.item] ?? 0) > 0)) score += 200;
     if (uses.some((r) => focus.has(r.out.item))) score += 250;
-    if (uses.some((r) => r.in.item === loaded)) score += 500;
+    if (uses.some((r) => loaded.includes(r.in.item))) score += 500;
     return score + (id === 'coal' ? 1 : 0); // before charcoal
   }
   const recipes = PROCESS_BY_INPUT.get(`${def.process}:${id}`) ?? [];
   let score = recipes.some((r) => focus.has(r.out.item)) ? 1000 : 0;
-  if (m.infuse && recipes.some((r) => r.infuse?.type === m.infuse!.type)) score += 1500; // works with what's in the tank
+  if (recipes.some((r) => r.infuse && m.lanes.some((l) => l.infuse?.type === r.infuse!.type))) score += 1500; // works with what's in a tank
   if (item.category === 'ore') score += 600 + (ORE_BONUS[id] ?? 20);
   else if (item.category === 'dust') score += 400;
   else if (def.process !== 'smelting') score += 300; // every Mekanism recipe input has a purpose
@@ -93,8 +98,8 @@ function SlotMenu({
   children: ComponentChildren;
 }) {
   const def = getMachine(m.item)!;
-  const kind: Port = /^in\d+$/.test(port) ? 'input' : (port as Port);
-  const lane = kind === 'input' && m.lanes.length > 0 ? Number(port.slice(2)) : undefined;
+  const kind: Port = /^inf\d+$/.test(port) ? 'infuse' : /^in\d+$/.test(port) ? 'input' : (port as Port);
+  const lane = (kind === 'input' || kind === 'infuse') && m.lanes.length > 0 ? laneOf(port) : undefined;
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -143,7 +148,7 @@ function SlotMenu({
   };
   /** One more of what the port holds; into an empty port, the best thing in storage. */
   const loadOne = () => {
-    const type = kind === 'infuse' && m.infuse?.type;
+    const type = kind === 'infuse' && m.lanes[lane!]?.infuse?.type;
     const pick = options.find((o) => o.id === held) ?? options.find((o) => (type ? getItem(o.id).infuse?.type === type : !held));
     if (pick) load(pick.id, 1, false);
   };
@@ -221,12 +226,15 @@ function SlotMenu({
 /** The item a port holds right now (or is set to auto-feed). */
 function holding(m: MachineInstance, port: PortId): string | null {
   if (/^in\d+$/.test(port) && m.lanes.length) {
-    const l = m.lanes[Number(port.slice(2))];
+    const l = m.lanes[laneOf(port)];
     return l?.queue?.item ?? l?.item ?? m.feeds[port] ?? null;
   }
   if (port === 'fuel') return m.fuel?.item ?? m.feeds.fuel ?? null;
   if (port === 'store') return m.input?.item ?? m.feeds.store ?? null;
-  if (port === 'infuse') return m.feeds.infuse ?? (m.infuse ? (infuseSources(m.infuse.type)[0]?.item ?? null) : null);
+  if (/^inf\d+$/.test(port)) {
+    const tank = m.lanes[laneOf(port)]?.infuse;
+    return m.feeds[port] ?? (tank ? (infuseSources(tank.type)[0]?.item ?? null) : null);
+  }
   return null;
 }
 
@@ -243,7 +251,6 @@ const STATUS: Record<MachineInstance['status'], [string, string]> = {
   blocked: ['Output full', 'warn'],
   standby: ['Grid full', 'idle'],
   spare: ['Spare', 'idle'],
-  'no-fortron': ['No fortron', 'bad'],
 };
 
 export function MachinesPanel({ mobile, store, state, focus }: { mobile: boolean; store: GameStore; state: GameState; focus: Set<string> }) {
@@ -342,7 +349,7 @@ function portsOf(m: MachineInstance, def: MachineDef): Array<[PortId, string]> {
   const list: Array<[PortId, string]> = [];
   if (def.kind === 'processor') {
     m.lanes.forEach((_, i) => list.push([`in${i}`, m.lanes.length > 1 ? `Input ${i + 1}` : 'Input']));
-    if (def.process === 'infusing') list.push(['infuse', 'Infuse']);
+    if (def.process === 'infusing') m.lanes.forEach((_, i) => list.push([`inf${i}`, m.lanes.length > 1 ? `Infuse ${i + 1}` : 'Infuse']));
     if (def.burnsFuel) list.push(['fuel', 'Fuel']);
     list.push(['out', 'Output']);
   } else if (def.kind === 'generator' && (def.genKind === 'burn' || def.genKind === 'bio')) {
@@ -415,6 +422,14 @@ function MachineCard({ positions, store, state, m, focus }: { positions: number;
   const def = getMachine(m.item)!;
   const [label, tone] = STATUS[m.status];
   const [drop, setDrop] = useState<'' | 'ok' | 'half' | 'bad' | 'before'>('');
+  const powered = def.kind === 'processor' && def.usage > 0;
+  /** What dropping an upgrade on this machine does, if the item is one. */
+  const upgradeAction = (item: string): Action | null =>
+    FACTORY_UPGRADES.includes(item) && def.kind !== 'crate' && def.kind !== 'hopper'
+      ? { t: 'upgradeMachine', uid: m.uid, using: item }
+      : powered && (item === 'speed_upgrade' || item === 'energy_upgrade')
+        ? { t: 'upgrade', uid: m.uid, kind: item === 'speed_upgrade' ? 'speed' : 'energy' }
+        : null;
   const [config, setConfig] = useState(false);
   const ports = portsOf(m, def);
   // Suggestions: the best few inputs plus the best fuel/infuse, skipping junk.
@@ -447,6 +462,11 @@ function MachineCard({ positions, store, state, m, focus }: { positions: number;
         if (!item) return;
         e.preventDefault();
         e.stopPropagation();
+        const up = upgradeAction(item);
+        if (up) {
+          setDrop(up.t === 'upgradeMachine' ? (factoryUpgradeError(m.item, item) ? 'bad' : 'ok') : up.t === 'upgrade' && m[up.kind] < BALANCE.maxUpgrades ? 'ok' : 'bad');
+          return;
+        }
         setDrop(slotFor(m, item) ? (e.shiftKey ? 'half' : 'ok') : MACHINES.has(item) ? 'before' : 'bad');
       }}
       onDragLeave={(e) => {
@@ -464,6 +484,11 @@ function MachineCard({ positions, store, state, m, focus }: { positions: number;
         }
         const item = dropped(e);
         if (!item) return;
+        const up = upgradeAction(item);
+        if (up) {
+          store.dispatch(up);
+          return;
+        }
         if (!slotFor(m, item) && MACHINES.has(item)) {
           store.dispatch({ t: 'place', item });
           return;
@@ -500,6 +525,7 @@ function MachineCard({ positions, store, state, m, focus }: { positions: number;
         <span class="machine-name" title={getItem(m.item).name}>
           {getItem(m.item).name}
         </span>
+        <UpgradeButton store={store} state={state} m={m} />
         {ports.length > 0 && (
           <button class={`x cfg ${config ? 'on' : ''}`} aria-pressed={config} title="Sides" onClick={() => setConfig(!config)}>
             ⇄
@@ -534,7 +560,7 @@ function MachineCard({ positions, store, state, m, focus }: { positions: number;
               key={`${slot}:${id}`}
               class="load-btn"
               data-load={`${slot}:${id}`}
-              style={{ borderColor: slot === 'input' ? undefined : PORT_COLOR[slot] }}
+              style={{ borderColor: slot === 'input' ? undefined : PORT_COLOR[slot === 'infuse' ? 'inf' : slot] }}
               title={`${getItem(id).name} (${slot}) · right-click: load one`}
               onClick={() => loadAll(id, slot)}
               onContextMenu={(e) => {
@@ -549,27 +575,63 @@ function MachineCard({ positions, store, state, m, focus }: { positions: number;
         </div>
       )}
 
-      {def.kind === 'processor' && def.usage > 0 && (state.inv['speed_upgrade'] || state.inv['energy_upgrade'] || m.speed || m.energy) ? (
+      {powered && (state.inv['speed_upgrade'] || state.inv['energy_upgrade'] || m.speed || m.energy) ? (
         <footer class="machine-foot">
-          <button
-            class="btn tiny"
-            disabled={!state.inv['speed_upgrade'] || m.speed >= BALANCE.maxUpgrades}
-            title="Speed upgrade"
-            onClick={() => store.dispatch({ t: 'upgrade', uid: m.uid, kind: 'speed' })}
-          >
-            ⏩ {m.speed}/8
-          </button>
-          <button
-            class="btn tiny"
-            disabled={!state.inv['energy_upgrade'] || m.energy >= BALANCE.maxUpgrades}
-            title="Energy upgrade"
-            onClick={() => store.dispatch({ t: 'upgrade', uid: m.uid, kind: 'energy' })}
-          >
-            🔋 {m.energy}/8
-          </button>
+          <UpgradeCount store={store} state={state} m={m} def={def} kind="speed" touch={positions > 0} />
+          <UpgradeCount store={store} state={state} m={m} def={def} kind="energy" touch={positions > 0} />
         </footer>
       ) : null}
     </article>
+  );
+}
+
+/** A quiet arrow next to the name: turns the machine into the next one up. */
+function UpgradeButton({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
+  const up = MACHINE_UPGRADES.get(m.item);
+  if (!up) return null;
+  const ready = up.needs.every((s) => (state.inv[s.item] ?? 0) >= s.n);
+  const list = up.needs.map((s) => `${Math.min(state.inv[s.item] ?? 0, s.n)}/${s.n} ${getItem(s.item).name}`).join('\n');
+  return (
+    <button
+      class={`x up ${ready ? 'ready' : ''}`}
+      aria-label={`Upgrade to ${getItem(up.to).name}`}
+      title={`Upgrade to ${getItem(up.to).name}\n${list}`}
+      onClick={() => store.dispatch({ t: 'upgradeMachine', uid: m.uid })}
+    >
+      ⇧
+    </button>
+  );
+}
+
+/** Speed or energy upgrades in a machine: click to add one, right-click to take one out (on a phone: the − button). */
+function UpgradeCount({ store, state, m, def, kind, touch }: { store: GameStore; state: GameState; m: MachineInstance; def: MachineDef; kind: 'speed' | 'energy'; touch: boolean }) {
+  const n = m[kind];
+  const canAdd = !!state.inv[`${kind}_upgrade`] && n < BALANCE.maxUpgrades;
+  const remove = () => store.dispatch({ t: 'removeUpgrade', uid: m.uid, kind });
+  const faster = 1000 / BALANCE.speedTimeTable[m.speed]!;
+  const each = m.lanes.length > 1 ? ' per lane' : '';
+  return (
+    <>
+      {/* Not `disabled`: a disabled button gets no right-click. */}
+      <button
+        class={`btn tiny ${canAdd ? '' : 'off'}`}
+        aria-disabled={!canAdd}
+        data-upgrade={kind}
+        title={`${kind === 'speed' ? 'Speed' : 'Energy'} upgrades · click: add one · right-click: take one out\nNow ×${faster.toFixed(1)} speed (${(opTime(def, m) / 1000 / BALANCE.ticksPerSecond).toFixed(1)} s an item) at ${fmt(slotUsage(def, m))} J/t${each}`}
+        onClick={() => canAdd && store.dispatch({ t: 'upgrade', uid: m.uid, kind })}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          remove();
+        }}
+      >
+        {kind === 'speed' ? '⏩' : '🔋'} {n}/{BALANCE.maxUpgrades}
+      </button>
+      {touch && n > 0 && (
+        <button class="btn tiny one" aria-label={`Take out one ${kind} upgrade`} onClick={remove}>
+          −
+        </button>
+      )}
+    </>
   );
 }
 
@@ -587,6 +649,9 @@ function SlotFace({ item, n, fed }: { item: string | null; n: number; fed: boole
 
 function ProcessorBody({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
   const def = getMachine(m.item)!;
+  const infusing = def.process === 'infusing';
+  // One lane gets a full-width tank below it; a factory has a tank slot in every lane.
+  const tanks = infusing && m.lanes.length > 1;
   const secs = m.lanes[0]?.required ? m.lanes[0].required / 1000 / BALANCE.ticksPerSecond : 0;
   return (
     <>
@@ -596,9 +661,10 @@ function ProcessorBody({ store, state, m }: { store: GameStore; state: GameState
           const fed = m.feeds[port] ?? null;
           const shown = l.queue?.item ?? l.item ?? fed;
           const n = (l.queue?.n ?? 0) + (l.item ? 1 : 0);
-          const recipe = (l.recipe ? PROCESS_RECIPE(l.recipe) : undefined) ?? (shown ? findRecipe(def, shown, m.infuse?.type) : undefined);
+          const recipe = (l.recipe ? PROCESS_RECIPE(l.recipe) : undefined) ?? (shown ? findRecipe(def, shown, l.infuse?.type) : undefined);
           return (
-            <div key={i} class="lane">
+            <div key={i} class={`lane ${tanks ? 'with-tank' : ''}`}>
+              {tanks && <TankSlot store={store} state={state} m={m} lane={i} />}
               <SlotMenu store={store} state={state} m={m} port={port} filled={n > 0} class="lane-in">
                 <SlotFace item={shown} n={n} fed={!!fed} />
               </SlotMenu>
@@ -618,7 +684,7 @@ function ProcessorBody({ store, state, m }: { store: GameStore; state: GameState
           <FuelStack store={store} state={state} m={m} />
         </div>
       )}
-      {def.process === 'infusing' && <InfuseRow store={store} state={state} m={m} />}
+      {infusing && !tanks && <InfuseRow store={store} state={state} m={m} />}
     </>
   );
 }
@@ -682,10 +748,13 @@ function GeneratorBody({ store, state, m }: { store: GameStore; state: GameState
 function DefenseBody({ state, m }: { state: GameState; m: MachineInstance }) {
   const def = getMachine(m.item)!;
   if (m.status === 'spare') return <span class="muted tiny">Only one works at a time. This one takes over if the other is lost.</span>;
-  if (m.status === 'no-fortron') return <span class="bad-text tiny">No fortron: build a Coercion Deriver to fill the shield.</span>;
   if (def.defense === 'emp') return <Bar value={m.charge} max={def.capacity ?? 1} kind="energy" label={`${fmt(m.charge)} J`} />;
-  if (def.defense === 'capacitor' || def.defense === 'projector') {
-    return <Bar value={state.shield.fortron} max={state.shield.capacity || 1} kind="shield" label={`${fmt(state.shield.fortron)} fortron`} />;
+  if (def.defense === 'projector') {
+    return (
+      <div title={`Burns ${fmt(COMBAT.shieldJoulesPerHp)} J of stored power per HP it absorbs`}>
+        <Bar value={state.power.stored} max={state.power.capacity || 1} kind="shield" label={`absorbs ${fmt(shieldHp(state))} HP`} />
+      </div>
+    );
   }
   return null;
 }
@@ -699,23 +768,33 @@ function FuelStack({ store, state, m }: { store: GameStore; state: GameState; m:
   );
 }
 
-/** The infuser's second input: its infuse tank. */
+/** A lane's infuse tank as a slot: click to choose what goes in, right-click to add one. */
+function TankSlot({ store, state, m, lane, amount = true }: { store: GameStore; state: GameState; m: MachineInstance; lane: number; amount?: boolean }) {
+  const port: PortId = `inf${lane}`;
+  const holds = m.lanes[lane]?.infuse ?? null;
+  const fed = m.feeds[port] ?? null;
+  const icon = holding(m, port);
+  return (
+    <SlotMenu store={store} state={state} m={m} port={port} filled={!!holds} class="fuel-slot">
+      {icon ? (
+        <>
+          <Icon item={icon} size={16} title={holds?.type ?? ''} />
+          {amount && <span class="count">{holds?.amount ?? 0}</span>}
+          {fed && <span class="fed-mark" aria-label="auto-feed" />}
+        </>
+      ) : (
+        <span class="muted tiny">infuse</span>
+      )}
+    </SlotMenu>
+  );
+}
+
+/** The Metallurgic Infuser's tank, with a bar. */
 function InfuseRow({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
-  const holds = m.infuse && m.infuse.amount > 0 ? m.infuse : null;
-  const fed = m.feeds.infuse ?? null;
-  const icon = fed ?? (holds ? infuseSources(holds.type)[0]?.item : undefined) ?? null;
+  const holds = m.lanes[0]?.infuse ?? null;
   return (
     <div class="sub-row">
-      <SlotMenu store={store} state={state} m={m} port="infuse" filled={!!holds} class="fuel-slot">
-        {icon ? (
-          <>
-            <Icon item={icon} size={16} title={holds?.type ?? ''} />
-            {fed && <span class="fed-mark" aria-label="auto-feed" />}
-          </>
-        ) : (
-          <span class="muted tiny">infuse</span>
-        )}
-      </SlotMenu>
+      <TankSlot store={store} state={state} m={m} lane={0} amount={false} />
       <Bar value={holds?.amount ?? 0} max={BALANCE.infuseCapacity} kind={`infuse-${holds?.type ?? 'none'}`} label={`${holds?.amount ?? 0}`} />
     </div>
   );

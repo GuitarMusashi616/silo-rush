@@ -9,7 +9,7 @@ import type { Action } from '../core/game';
 import { createMatch, matchApply, matchStep, type Match, type MatchOptions } from '../core/match';
 import { getRival } from '../core/rival';
 import type { Room } from '../net/room';
-import { upgradeState, type GameState } from '../core/state';
+import { REMOVED, upgradeState, type GameState } from '../core/state';
 
 const SAVE_KEY = 'silo-rush-save-v2';
 const OPTS_KEY = 'silo-rush-options';
@@ -156,6 +156,8 @@ export class GameStore {
         const old = p.splits['stone_pick'];
         if (old !== undefined && p.splits['wood_pick'] === undefined) p.splits['wood_pick'] = old;
       }
+      // The rival doesn't rebuild machines that no longer exist.
+      if (s.rival) for (const item of Object.keys(REMOVED)) delete s.rival.want[item];
       return s;
     } catch {
       return null;

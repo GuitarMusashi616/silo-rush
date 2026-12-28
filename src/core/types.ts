@@ -136,7 +136,7 @@ export interface MachineDef {
   source: Source;
 }
 
-export type DefenseKind = 'radar' | 'emp' | 'deriver' | 'capacitor' | 'projector';
+export type DefenseKind = 'radar' | 'emp' | 'projector';
 
 export type ContextId = 'mining' | 'woodcutting' | 'hunting' | 'fishing' | 'nether';
 
@@ -146,7 +146,21 @@ export interface Drop {
   max: number;
   /** Chance per mille (1000 = always). */
   chance: number;
+  /** What Fortune does to it (nothing if unset). Formulas: core/loot.ts. */
+  fortune?: FortuneRule;
+  /** What Looting does to a mob's drop; 'max' if unset. */
+  looting?: LootingRule;
 }
+
+/** Named after the vanilla 1.7.10 block whose Fortune formula applies. */
+export type FortuneRule = 'ore' | 'redstone' | 'glowstone' | 'melon' | 'flint' | 'sapling' | 'apple' | 'grass' | 'crop';
+
+/**
+ * Vanilla 1.7.10 Looting: raises the most that can drop (max), adds a separate
+ * 0 to level roll (add), makes a rare drop likelier (rare), the spider eye's own
+ * odds (eye), or nothing (none).
+ */
+export type LootingRule = 'max' | 'add' | 'rare' | 'eye' | 'none';
 
 export interface GatherTarget {
   id: string;
@@ -173,8 +187,8 @@ export interface GatherTarget {
   time?: 'day' | 'night';
   /** Experience for finishing it. */
   xp?: number;
-  /** Fortune multiplies its drops. */
-  fortune?: boolean;
+  /** A mob or animal: Looting works on it. */
+  mob?: boolean;
 }
 
 export interface GatherZone {

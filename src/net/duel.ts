@@ -242,7 +242,7 @@ export function isAction(a: unknown, depth = 0): a is Action {
   if (depth === 0 && typeof (a as Action).t !== 'string') return false;
   return Object.entries(a).every(([key, v]) => {
     if (v === null || v === undefined || typeof v === 'boolean') return true;
-    if (typeof v === 'number') return Number.isSafeInteger(v) && v <= 1_000_000_000 && (v >= 0 || (key === 'delta' && v === -1));
+    if (typeof v === 'number') return Number.isSafeInteger(v) && v <= 1_000_000_000 && (v >= 0 || ((key === 'delta' || key === 'piece') && v === -1));
     if (typeof v === 'string') return v.length <= 64 && v !== '__proto__' && v !== 'constructor' && v !== 'prototype';
     return depth === 0 && isAction(v, 1);
   });

@@ -5,17 +5,18 @@ import { craft } from './crafting';
 import type { GameEvent } from './events';
 import { click, equip, setZone, stepFight, trade, unequip } from './gather';
 import { ITEMS } from '../data/items';
-import { anvilBook, anvilMerge, anvilRepair, eat, enchant, grind, moveShelf, setFood, stepSurvival, takeOffArmor, wearArmor, type EnchantTarget } from './survival';
+import { anvilBook, anvilCombine, anvilMerge, anvilRepair, eat, enchant, grind, moveShelf, setFood, stepSurvival, takeOffArmor, wearArmor, type EnchantTarget } from './survival';
 import { trash, undoTrash } from './inventory';
 import { armSilo, assembleLauncher, disarmSilo, dismantleLauncher } from './launchers';
-import { firePulse, installUpgrade, loadMachine, moveMachine, pickUpMachine, placeMachine, refreshUnlocks, setFeed, setSide, stepMachines, unloadMachine, type Port } from './machines';
+import { firePulse, installUpgrade, loadMachine, moveMachine, pickUpMachine, placeMachine, refreshUnlocks, removeUpgrade, setFeed, setSide, stepMachines, unloadMachine, upgradeMachine, type Port } from './machines';
 import type { GameState, PortId, Side } from './state';
 import type { ArmorSlot, ContextId, ItemId, ToolKind } from './types';
 
 export type Action =
   | { t: 'click'; ctx: ContextId }
   | { t: 'zone'; ctx: ContextId; zone: string }
-  | { t: 'equip'; item: ItemId }
+  /** `piece`: which stored piece of it (inventory.ts), -1 for a new one. Left out: the best. */
+  | { t: 'equip'; item: ItemId; piece?: number }
   | { t: 'unequip'; gear: 'tool'; slot: ToolKind }
   | { t: 'unequip'; gear: 'armor'; slot: ArmorSlot }
   | { t: 'eat'; item: ItemId }
@@ -26,6 +27,8 @@ export type Action =
   | { t: 'repair'; target: EnchantTarget }
   | { t: 'applyBook'; target: EnchantTarget; book: ItemId }
   | { t: 'mergeBooks'; book: ItemId }
+  /** Use up a stored piece of the same item to repair and enchant the target. */
+  | { t: 'combine'; target: EnchantTarget; piece: number }
   | { t: 'grind'; target: EnchantTarget }
   | { t: 'craft'; recipe: string; times: number }
   /** Place a machine, at a cell of the base grid if one is given. */
@@ -38,7 +41,10 @@ export type Action =
   | { t: 'feed'; uid: number; port: PortId; item: ItemId | null }
   | { t: 'trade'; id: string; times: number }
   | { t: 'upgrade'; uid: number; kind: 'speed' | 'energy' }
-  | { t: 'trash'; item: ItemId; n: number }
+  | { t: 'removeUpgrade'; uid: number; kind: 'speed' | 'energy' }
+  /** Turn a machine into the next one up, in place. `using`: the factory upgrade dropped on it. */
+  | { t: 'upgradeMachine'; uid: number; using?: ItemId }
+  | { t: 'trash'; item: ItemId; n: number; piece?: number }
   | { t: 'untrash' }
   | { t: 'assemble'; tier: number }
   | { t: 'dismantle'; uid: number }
@@ -59,8 +65,8 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
       setZone(state, a.ctx, a.zone, events);
       break;
     case 'equip':
-      if (ITEMS.get(a.item)?.armor) wearArmor(state, a.item, events);
-      else equip(state, a.item, events);
+      if (ITEMS.get(a.item)?.armor) wearArmor(state, a.item, events, a.piece);
+      else equip(state, a.item, events, a.piece);
       break;
     case 'unequip':
       if (a.gear === 'armor') takeOffArmor(state, a.slot);
@@ -87,6 +93,9 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
       break;
     case 'mergeBooks':
       anvilMerge(state, a.book, events);
+      break;
+    case 'combine':
+      anvilCombine(state, a.target, a.piece, events);
       break;
     case 'grind':
       grind(state, a.target, events);
@@ -121,8 +130,14 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
     case 'upgrade':
       installUpgrade(state, a.uid, a.kind, events);
       break;
+    case 'removeUpgrade':
+      removeUpgrade(state, a.uid, a.kind, events);
+      break;
+    case 'upgradeMachine':
+      upgradeMachine(state, a.uid, events, a.using);
+      break;
     case 'trash':
-      trash(state, a.item, a.n, events);
+      trash(state, a.item, a.n, events, a.piece);
       break;
     case 'untrash':
       undoTrash(state, events);

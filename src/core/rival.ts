@@ -141,8 +141,6 @@ export function stepRival(match: Match, r: RivalState): void {
   stage('shield', plan.shield, () => {
     build('wind_generator', 3);
     build('forcefield_projector', 1);
-    build('coercion_deriver', 1);
-    build('fortron_capacitor', 1);
   });
 
   // Rebuild what missiles wrecked, one machine at a time.

@@ -23,12 +23,11 @@ export const COMBAT = {
   abmFlightTicks: 40,
   /** Chance per mille that an ABM kills its target, by the target's tier. */
   abmHitChance: [0, 800, 600, 400, 250],
-  /** Fortron per tick from a powered Coercion Deriver (MFFS.cfg output = 40). */
-  deriverOutput: 40,
-  /** Fortron per tick the projector burns while the shield is up. */
-  projectorUpkeep: 5,
-  /** Fortron spent per point of damage the shield absorbs. */
-  fortronPerHp: 250,
+  /**
+   * Joules of stored power the forcefield burns per point of damage it absorbs.
+   * Steep on purpose: a full Basic Energy Cube (2M J) only stops 20 HP.
+   */
+  shieldJoulesPerHp: 100_000,
   /** Ticks a blast keeps the target's electronics offline. */
   empOfflineTicks: 600,
   freezeTicks: 900,
@@ -84,7 +83,7 @@ export const WARHEADS: readonly Warhead[] = [
   w('s_mine_missile', 2, 90, { wreck: [1, 300], blurb: 'Bouncing mines.' }),
   w('cluster_missile', 2, 300, { wreck: [3, 300], blurb: 'Splits into several warheads.' }),
   w('nuclear_missile', 3, 500, { wreck: [4, 700], effect: 'fire', power: 500, blurb: 'Flattens most of a base.' }),
-  w('emp_missile', 3, 0, { effect: 'emp', blurb: 'Drains all power and shields; electronics offline for 30 s.' }),
+  w('emp_missile', 3, 0, { effect: 'emp', blurb: 'Drains all power, and the forcefield with it; electronics offline for 30 s.' }),
   w('exothermic_missile', 3, 200, { wreck: [2, 400], effect: 'fire', power: 600, blurb: 'Lava rain: burns 60% of fuel and wood.' }),
   w('endothermic_missile', 3, 150, { effect: 'freeze', blurb: 'Freezes every machine for 45 s.' }),
   w('anti_gravitational_missile', 3, 250, { wreck: [2, 500], blurb: 'Lifts machines off the ground.' }),

@@ -23,9 +23,9 @@ const DIG: readonly Gear[] = ['pickaxe', 'axe', 'shovel', 'paxel'];
 export const ENCHANTS: readonly EnchantDef[] = [
   { id: 'efficiency', name: 'Efficiency', max: 5, weight: 10, base: 1, step: 10, range: 50, on: DIG, blurb: 'Digs faster: +level² + 1 power.' },
   { id: 'unbreaking', name: 'Unbreaking', max: 3, weight: 5, base: 5, step: 8, range: 50, on: [...DIG, 'sword', 'rod', 'armor'], blurb: 'Only a 1 in (level + 1) chance to lose durability.' },
-  { id: 'fortune', name: 'Fortune', max: 3, weight: 2, base: 15, step: 9, range: 50, on: DIG, blurb: 'More coal, gems, redstone, lapis and quartz from ores.' },
+  { id: 'fortune', name: 'Fortune', max: 3, weight: 2, base: 15, step: 9, range: 50, on: DIG, blurb: 'More from ores that drop their item (coal, diamond, redstone, lapis, quartz...), flint, saplings and seeds. Ores you smelt always drop one, as in Minecraft.' },
   { id: 'sharpness', name: 'Sharpness', max: 5, weight: 10, base: 1, step: 11, range: 20, on: ['sword'], blurb: 'More damage per swing: +1.25 per level.' },
-  { id: 'looting', name: 'Looting', max: 3, weight: 2, base: 15, step: 9, range: 50, on: ['sword'], blurb: 'Mobs drop up to +level more of each item (gunpowder!).' },
+  { id: 'looting', name: 'Looting', max: 3, weight: 2, base: 15, step: 9, range: 50, on: ['sword'], blurb: 'Mobs and animals drop up to +level more of each item (gunpowder!), and rare drops turn up more often.' },
   { id: 'fire_aspect', name: 'Fire Aspect', max: 2, weight: 2, base: 10, step: 20, range: 50, on: ['sword'], blurb: 'Sets mobs alight: animals drop cooked meat.' },
   { id: 'protection', name: 'Protection', max: 4, weight: 10, base: 1, step: 11, range: 20, on: ['armor'], blurb: 'Each level takes 4% off all damage (up to 80% across your armor).' },
   { id: 'lure', name: 'Lure', max: 3, weight: 2, base: 15, step: 9, range: 50, on: ['rod'], blurb: 'Fish bite sooner: +2 power per level.' },

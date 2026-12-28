@@ -307,6 +307,9 @@ item('energy_tablet', 'Energy Tablet', 'component', '#3a8ad8', 'mekanism', {
 });
 item('speed_upgrade', 'Speed Upgrade', 'component', '#d83a8a', 'mekanism');
 item('energy_upgrade', 'Energy Upgrade', 'component', '#3ad88a', 'mekanism');
+item('basic_factory_upgrade', 'Basic Factory Upgrade', 'component', '#3a8a3a', 'mekanism');
+item('advanced_factory_upgrade', 'Advanced Factory Upgrade', 'component', '#c4302a', 'mekanism');
+item('elite_factory_upgrade', 'Elite Factory Upgrade', 'component', '#2ab8c4', 'mekanism');
 item('bio_fuel', 'Bio Fuel', 'raw', '#5a8a2a', 'mekanism');
 item('solar_panel', 'Solar Panel', 'component', '#2a4a8a', 'mekanism');
 
@@ -320,6 +323,7 @@ for (const [proc, label, accent] of [
   ['smelting', 'Smelting', '#f08a2a'],
   ['enriching', 'Enriching', '#3a8ad8'],
   ['crushing', 'Crushing', '#d8a83a'],
+  ['infusing', 'Infusing', '#d83a3a'],
 ] as const) {
   item(`basic_${proc}_factory`, `Basic ${label} Factory`, 'machine', '#4a6a4a', 'mekanism', { accent });
   item(`advanced_${proc}_factory`, `Advanced ${label} Factory`, 'machine', '#6a3a3a', 'mekanism', { accent });
@@ -351,8 +355,6 @@ item('emp_tower', 'EMP Tower', 'defense', '#2a3a5a', 'icbm', { accent: '#3ad8f0'
 item('reinforced_glass', 'Reinforced Glass', 'block', '#9ab8c8', 'icbm');
 // ── MFFS (Modular Force Field System): the forcefield ───────────────────────
 item('focus_matrix', 'Focus Matrix', 'component', '#3a6ad8', 'mffs', { accent: '#8ad8f0' });
-item('coercion_deriver', 'Coercion Deriver', 'defense', '#2a4a6a', 'mffs', { accent: '#3a8af0' });
-item('fortron_capacitor', 'Fortron Capacitor', 'defense', '#2a4a6a', 'mffs', { accent: '#8ad8f0' });
 item('forcefield_projector', 'Force Field Projector', 'defense', '#2a4a6a', 'mffs', { accent: '#5ae0ff' });
 item('missile_module', 'Missile Module', 'missile', '#c8c8c8', 'icbm', { accent: '#d83a3a' });
 

@@ -2,10 +2,11 @@ import { BALANCE } from '../data/balance';
 import { CONTEXTS, getContext } from '../data/gathering';
 import { ITEMS, getItem } from '../data/items';
 import type { GameEvent } from './events';
-import { add, take } from './inventory';
+import { add, putPiece, take, takePiece } from './inventory';
+import { rollDrop } from './loot';
 import { randInt, chance, weightedIndex } from './rng';
 import type { GameState, ToolSlot } from './state';
-import { addXp, enchantLevel, exhaust, hurt, maxUses, stash, unstash, wearOut } from './survival';
+import { addXp, enchantLevel, exhaust, hurt, maxUses, wearOut } from './survival';
 import { SURVIVAL } from '../data/survival';
 import { ENCHANTS, bookId } from '../data/enchants';
 import { isDay } from './machines';
@@ -14,32 +15,48 @@ import type { ContextId, GatherTarget, GatherZone, ItemId, Stack, ToolKind } fro
 
 const PAXEL_COVERS: readonly ToolKind[] = ['pickaxe', 'axe', 'shovel'];
 
-/** The equipped tool used for a tool kind. A paxel stands in for a pickaxe, axe or shovel. */
-export function activeTool(state: GameState, kind: ToolKind): ToolSlot | null {
-  const slot = state.equipped[kind];
-  if (slot) return slot;
-  if (PAXEL_COVERS.includes(kind)) return state.equipped.paxel ?? null;
-  return null;
+/** Which equipped slot does the work for a kind: its own tool or the paxel, whichever is better at it. */
+function activeKind(state: GameState, kind: ToolKind, target?: GatherTarget | null): ToolKind | null {
+  const own = state.equipped[kind];
+  const paxel = PAXEL_COVERS.includes(kind) ? state.equipped.paxel : undefined;
+  if (own && paxel) return toolScore(paxel, target) > toolScore(own, target) ? 'paxel' : kind;
+  return own ? kind : paxel ? 'paxel' : null;
 }
 
-/** Which equipped slot does the work for a kind (the paxel's, when it stands in). */
-function activeKind(state: GameState, kind: ToolKind): ToolKind | null {
-  if (state.equipped[kind]) return kind;
-  if (PAXEL_COVERS.includes(kind) && state.equipped.paxel) return 'paxel';
-  return null;
+/** It has to be hard enough for the target; then Fortune wins where it helps, and power otherwise. */
+function toolScore(slot: ToolSlot, target?: GatherTarget | null): number {
+  const tier = getItem(slot.item).tool?.tier ?? 0;
+  if (target && tier < target.minTier) return -2;
+  if (drained(slot)) return -1;
+  const fortune = target?.drops.some((d) => d.fortune) ? enchantLevel(slot, 'fortune') : 0;
+  return fortune * 10_000 + slotPower(slot);
+}
+
+/** The equipped tool used for a tool kind (on a target). A paxel stands in for a pickaxe, axe or shovel. */
+export function activeTool(state: GameState, kind: ToolKind, target?: GatherTarget | null): ToolSlot | null {
+  const k = activeKind(state, kind, target);
+  return k ? (state.equipped[k] ?? null) : null;
 }
 
 export function toolTier(state: GameState, kind: ToolKind): number {
-  const slot = activeTool(state, kind);
-  return slot ? (getItem(slot.item).tool?.tier ?? -1) : -1;
+  const tier = (slot?: ToolSlot) => (slot ? (getItem(slot.item).tool?.tier ?? -1) : -1);
+  return Math.max(tier(state.equipped[kind]), PAXEL_COVERS.includes(kind) ? tier(state.equipped.paxel) : -1);
+}
+
+function drained(slot: ToolSlot): boolean {
+  const def = getItem(slot.item);
+  return !!def.powered && slot.damage >= maxUses(def);
 }
 
 /** Power per click: the tool's own, plus Efficiency, Sharpness or Lure. A drained powered tool works like a hand. */
-export function toolPower(state: GameState, kind: ToolKind): number {
-  const slot = activeTool(state, kind);
-  if (!slot) return BALANCE.handPower;
+export function toolPower(state: GameState, kind: ToolKind, target?: GatherTarget | null): number {
+  const slot = activeTool(state, kind, target);
+  return slot ? slotPower(slot) : BALANCE.handPower;
+}
+
+function slotPower(slot: ToolSlot): number {
+  if (drained(slot)) return BALANCE.handPower;
   const def = getItem(slot.item);
-  if (def.powered && slot.damage >= maxUses(def)) return BALANCE.handPower;
   let power = def.tool?.power ?? BALANCE.handPower;
   const t = def.tool?.kind;
   const eff = enchantLevel(slot, 'efficiency');
@@ -174,7 +191,7 @@ export function click(state: GameState, ctx: ContextId, events: GameEvent[]): vo
   state.stats.clicks++;
   const kind = targetTool(ctx, target);
   const g = state.gather[ctx];
-  const power = toolPower(state, kind);
+  const power = toolPower(state, kind, target);
   const fighting = kind === 'sword';
   exhaust(state, fighting ? SURVIVAL.exhaustAttack : SURVIVAL.exhaustMine);
   // Sickness from chemical warheads, or an empty stomach, halves click power.
@@ -197,32 +214,28 @@ export function click(state: GameState, ctx: ContextId, events: GameEvent[]): vo
   }
   // Finished: consume, roll drops, wear the tool, pick the next target.
   if (target.consumes) take(state, target.consumes.item, target.consumes.n);
-  const tool = activeTool(state, kind);
-  // Looting works on every mob and animal; Fortune on every ore.
-  const looting = fighting || target.hostile ? enchantLevel(activeTool(state, 'sword'), 'looting') : 0;
-  const fortune = target.fortune && !fighting ? enchantLevel(tool, 'fortune') : 0;
+  const tool = activeTool(state, kind, target);
+  // Looting is the sword's and works on mobs and animals; Fortune is the digging tool's and works on blocks.
+  const looting = target.mob ? enchantLevel(tool, 'looting') : 0;
+  const fortune = target.mob ? 0 : enchantLevel(tool, 'fortune');
   const fire = fighting && enchantLevel(tool, 'fire_aspect') > 0;
   const drops: Stack[] = [];
-  for (const d of target.drops) {
-    // Looting also makes rare drops 1% likelier per level (vanilla).
-    if (!chance(state, d.chance < 1000 ? d.chance + looting * 10 : d.chance)) continue;
-    // Looting raises the most a mob can drop of each item (vanilla).
-    let n = randInt(state, d.min, d.max + looting);
-    // Fortune: vanilla multiplies ore drops by 1 to level + 1.
-    if (fortune && n > 0) n *= Math.max(0, randInt(state, 0, fortune + 1) - 1) + 1;
-    if (n > 0) {
-      let item = fire ? (COOKED[d.item] ?? d.item) : d.item;
-      if (item === 'enchanted_book') item = randomBook(state);
-      add(state, item, n, events);
-      drops.push({ item, n });
-      state.stats.gathered += n;
-    }
+  const rolls = target.drops.map((d) => ({ d, n: rollDrop(state, d, fortune, looting) }));
+  // Flint comes instead of the gravel (vanilla), not on top of it.
+  const flint = rolls.some((x) => x.d.fortune === 'flint' && x.n > 0);
+  for (const { d, n } of rolls) {
+    if (n <= 0 || (flint && d.item === 'gravel')) continue;
+    let item = fire ? (COOKED[d.item] ?? d.item) : d.item;
+    if (item === 'enchanted_book') item = randomBook(state);
+    add(state, item, n, events);
+    drops.push({ item, n });
+    state.stats.gathered += n;
   }
   events.push({ type: 'gathered', ctx, target: target.id, drops });
   if (state.fight?.ctx === ctx) state.fight = null;
   exhaust(state, SURVIVAL.exhaustFinish);
   if (target.xp) addXp(state, target.xp, events);
-  damageTool(state, kind, events);
+  damageTool(state, activeKind(state, kind, target), events);
   advanceFind(state, ctx, zone, events);
   if (!zone.temporary) exploreBiomes(state, ctx, events);
   rollTarget(state, ctx);
@@ -328,8 +341,7 @@ function randomBook(state: GameState): ItemId {
 /** What Fire Aspect turns animal drops into. */
 const COOKED: Record<string, string> = { raw_beef: 'steak', raw_chicken: 'cooked_chicken', raw_porkchop: 'cooked_porkchop', fish: 'cooked_fish' };
 
-function damageTool(state: GameState, kind: ToolKind, events: GameEvent[]): void {
-  const slotKind = activeKind(state, kind);
+function damageTool(state: GameState, slotKind: ToolKind | null, events: GameEvent[]): void {
   const slot = slotKind ? state.equipped[slotKind] : undefined;
   if (!slotKind || !slot) return;
   if (!wearOut(state, slot)) return;
@@ -357,18 +369,19 @@ export function bestToolInInventory(state: GameState, kind: ToolKind): ItemId | 
   return best;
 }
 
-/** Equip a tool from inventory; the previous one goes back to inventory. */
-export function equip(state: GameState, item: ItemId, events: GameEvent[]): void {
+/** Equip a tool from storage (a certain piece of it, if given); the previous one goes back there as it is. */
+export function equip(state: GameState, item: ItemId, events: GameEvent[], piece?: number): void {
   const t = ITEMS.get(item)?.tool;
   if (!t || t.kind === 'hammer' || t.kind === 'igniter') {
     events.push({ type: 'error', message: `${ITEMS.get(item)?.name ?? item} can't be equipped` });
     return;
   }
-  if (!take(state, item, 1)) return;
+  // Take the new one out before the old one goes in, or two of the same tool would get mixed up.
+  const next = takePiece(state, item, piece);
+  if (!next) return;
   const prev = state.equipped[t.kind];
-  // A partly used tool keeps its wear and enchantments when it goes back to storage.
-  if (prev) stash(state, prev);
-  state.equipped[t.kind] = unstash(state, item);
+  if (prev) putPiece(state, prev);
+  state.equipped[t.kind] = next;
   // A better tool may open a new zone or new targets: reroll the current target.
   for (const c of CONTEXTS) {
     const g = state.gather[c.id];
@@ -380,7 +393,7 @@ export function equip(state: GameState, item: ItemId, events: GameEvent[]): void
 export function unequip(state: GameState, kind: ToolKind): void {
   const slot = state.equipped[kind];
   if (!slot) return;
-  stash(state, slot);
+  putPiece(state, slot);
   delete state.equipped[kind];
   for (const c of CONTEXTS) state.gather[c.id].target = state.gather[c.id].progress ? state.gather[c.id].target : null;
 }

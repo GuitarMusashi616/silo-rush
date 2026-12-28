@@ -175,16 +175,11 @@ shaped('crusher', 1, ['RCR', 'LIL', 'RCR'], { R: 'redstone', C: 'basic_circuit',
 });
 shaped('energized_smelter', 1, ['RCR', 'GIG', 'RCR'], { R: 'redstone', C: 'basic_circuit', G: 'glass', I: 'steel_casing' }, 'mekanism');
 
-const factoryBase: Record<string, ItemId> = {
-  smelting: 'energized_smelter',
-  enriching: 'enrichment_chamber',
-  crushing: 'crusher',
-};
-for (const [p, base] of Object.entries(factoryBase)) {
-  shaped(`basic_${p}_factory`, 1, ['RCR', 'iOi', 'RCR'], { R: 'redstone', C: 'basic_circuit', i: 'iron_ingot', O: base }, 'mekanism');
-  shaped(`advanced_${p}_factory`, 1, ['ECE', 'oOo', 'ECE'], { E: 'enriched_alloy', C: 'advanced_circuit', o: 'osmium_ingot', O: `basic_${p}_factory` }, 'mekanism');
-  shaped(`elite_${p}_factory`, 1, ['RCR', 'gOg', 'RCR'], { R: 'reinforced_alloy', C: 'elite_circuit', g: 'gold_ingot', O: `advanced_${p}_factory` }, 'mekanism');
-}
+// Factories aren't crafted: a factory upgrade turns a placed machine into one
+// (core/upgrades.ts). Shapes are Mekanism's Tier Installers.
+shaped('basic_factory_upgrade', 1, ['RCR', 'iWi', 'RCR'], { R: 'redstone', C: 'basic_circuit', i: 'iron_ingot', W: 'planks' }, 'mekanism');
+shaped('advanced_factory_upgrade', 1, ['ECE', 'oWo', 'ECE'], { E: 'enriched_alloy', C: 'advanced_circuit', o: 'osmium_ingot', W: 'planks' }, 'mekanism');
+shaped('elite_factory_upgrade', 1, ['RCR', 'gWg', 'RCR'], { R: 'reinforced_alloy', C: 'elite_circuit', g: 'gold_ingot', W: 'planks' }, 'mekanism');
 
 shaped('heat_generator', 1, ['III', 'WOW', 'CFC'], { I: 'iron_ingot', W: 'planks', O: 'osmium_ingot', C: 'copper_ingot', F: 'furnace' }, 'mekanism');
 shaped('solar_generator', 1, ['SSS', 'AIA', 'PEP'], { S: 'solar_panel', A: 'enriched_alloy', I: 'iron_ingot', P: 'osmium_dust', E: 'energy_tablet' }, 'mekanism');
@@ -200,8 +195,6 @@ shaped('ultimate_energy_cube', 1, ['ATA', 'dEd', 'ATA'], { A: 'atomic_alloy', T:
 shaped('focus_matrix', 1, ['RMR', 'MDM', 'RMR'], { R: 'redstone', M: 'steel_ingot', D: 'diamond' }, 'assumed', {
   note: 'Focus Matrix recipe is not in the decodable jar code; this is the classic MFFS one.',
 });
-shaped('coercion_deriver', 1, ['S S', 'SFS', 'SBS'], { S: 'steel_ingot', F: 'focus_matrix', B: 'energy_tablet' }, 'mffs');
-shaped('fortron_capacitor', 1, ['SFS', 'FBF', 'SFS'], { S: 'steel_ingot', F: 'focus_matrix', B: 'energy_tablet' }, 'mffs');
 shaped('forcefield_projector', 1, [' D ', 'SSS', 'FBF'], { D: 'diamond', S: 'steel_ingot', F: 'focus_matrix', B: 'energy_tablet' }, 'mffs');
 
 // ── ICBM launchers, defenses ────────────────────────────────────────────────

@@ -6,6 +6,7 @@ import { MACHINES } from '../data/machines';
 import { SURVIVAL } from '../data/survival';
 import type { ItemDef } from '../core/types';
 import { maxUses } from '../core/survival';
+import { MACHINE_UPGRADES, upgradedFrom } from '../core/upgrades';
 import { TIER_NAMES } from './common';
 import { fmt } from './format';
 
@@ -23,7 +24,7 @@ export interface ItemInfo {
 const EFFECT_NAMES: Record<string, string> = {
   fire: 'Fire: burns fuel and wood in storage',
   sick: 'Sickness: the enemy clicks at half power',
-  emp: 'EMP: drains power and shields, electronics offline',
+  emp: 'EMP: drains all power, electronics and forcefield offline',
   freeze: 'Freeze: every machine stops',
   steal: 'Attraction: pulls part of a stack to you',
   disarm: 'Repulsion: damages equipped tools',
@@ -36,7 +37,7 @@ const ABOUT: Record<string, string> = {
     'Mekanism’s first machine. Load an infuse material (carbon from coal, redstone, diamond, tin, obsidian) and an input; it fuses them into alloys, circuits, steel and bronze.',
   enrichment_chamber: 'Doubles ores into dust (2 dust per ore, so 2 ingots), compresses carbon, redstone and diamond, and turns gravel into flint.',
   crusher: 'Grinds ingots back into dust and breaks rock down a step. Also turns crops into bio fuel.',
-  energized_smelter: 'An electric furnace: smelts anything a furnace can, on grid power instead of coal, and takes speed upgrades.',
+  energized_smelter: 'An electric furnace: smelts anything a furnace can, on grid power instead of coal, and takes speed upgrades. Press the ⇧ on a furnace to turn it into one.',
   hopper: 'Holds one stack and pushes it, an item at a time, into the machine on the side you pick.',
   crate: 'Holds 32 stacks of one item. A machine whose input faces the crate pulls from it.',
   heat_generator: 'Burns fuel (coal, logs, planks, lava) for power. Mekanism’s starter generator.',
@@ -57,8 +58,11 @@ const ABOUT: Record<string, string> = {
   reinforced_alloy: 'Enriched alloy infused with diamond.',
   atomic_alloy: 'Reinforced alloy infused with obsidian: top-tier crafting material.',
   energy_tablet: 'A portable battery used to build powered gear and energy cubes.',
-  speed_upgrade: 'Makes a machine up to 10× faster with 8 installed, but it uses far more power.',
-  energy_upgrade: 'Cuts a machine’s power use (up to 10× less with 8).',
+  speed_upgrade: 'Each one makes a machine a third faster, up to 10× with 8, but power use climbs faster still: ×1.8 each, 100× with 8. Pair them with Energy Upgrades: 8 of both is 10× the speed at 10× the power. Right-click it on the machine to take it out.',
+  energy_upgrade: 'Each one cuts a machine’s power use by a quarter, up to 10× less with 8. Right-click it on the machine to take it out.',
+  basic_factory_upgrade: 'Mekanism’s Basic Tier Installer. Drag it onto an Energized Smelter, Enrichment Chamber, Crusher or Metallurgic Infuser (or press the ⇧ there) to turn it into a Basic Factory: 3 at once.',
+  advanced_factory_upgrade: 'Turns a Basic Factory into an Advanced one: 5 at once.',
+  elite_factory_upgrade: 'Turns an Advanced Factory into an Elite one: 7 at once.',
   refined_obsidian_ingot: 'Mekanism’s strongest material: obsidian dust infused with diamond, pressed with osmium. Makes the best tools and armor.',
   glowstone_ingot: 'Glowstone pressed with osmium: fast, light tools that enchant well.',
   atomic_disassembler: 'Mekanism’s power tool: a pickaxe, axe and shovel in one, fast at everything. It runs on power and recharges from your energy cubes instead of breaking.',
@@ -66,9 +70,7 @@ const ABOUT: Record<string, string> = {
   electric_bow: 'A powered bow: you hunt from range, so mobs land half as many hits. Recharges from your energy cubes.',
   radar_station: 'Spots incoming missiles, though not what kind they are. Anti-ballistic missiles need it, and it tells you when to trigger the EMP Tower.',
   emp_tower: `Charges for a minute; then you trigger its pulse from the War Room. For ${COMBAT.empPulseTicks / 20} s it destroys every missile within ${COMBAT.empRadius} blocks. Towers share one charge, so extra ones are only spares.`,
-  coercion_deriver: 'MFFS: turns grid power into fortron. A forcefield stays empty without one. Extra ones are spares.',
-  fortron_capacitor: 'MFFS: stores fortron so the shield lasts longer. Extra ones are spares.',
-  forcefield_projector: 'MFFS: projects a shield that soaks up missile damage while it has fortron, which a Coercion Deriver makes. Breaching missiles go straight through.',
+  forcefield_projector: 'MFFS: projects a forcefield over your base. Each hit burns your stored power before it hurts the base, and it takes a lot: expect to be left without power. Breaching missiles go straight through.',
   focus_matrix: 'MFFS part that shapes the forcefield.',
   anti_ballistic_missile: 'Shoots down an incoming missile. Needs a radar to see it coming.',
   compass: 'Keep one in storage: new biomes turn up twice as often while you gather.',
@@ -146,7 +148,12 @@ export function itemInfo(id: string): ItemInfo {
       rows.push({ label: 'Power', value: m.usage ? `${fmt(m.usage)} J/t while working` : m.burnsFuel ? 'burns fuel' : 'none' });
     }
     if (m.kind === 'generator' && m.generates) rows.push({ label: 'Makes', value: `${fmt(m.generates)} J/t${m.genKind === 'solar' ? ' by day' : m.genKind === 'wind' ? ' at full wind' : ''}` });
-    if (m.capacity) rows.push({ label: 'Stores', value: `${fmt(m.capacity)} ${m.kind === 'defense' && m.defense !== 'emp' ? 'fortron' : 'J'}` });
+    if (m.capacity) rows.push({ label: 'Stores', value: `${fmt(m.capacity)} J` });
+    if (m.defense === 'projector') rows.push({ label: 'Absorbs', value: `1 HP per ${fmt(COMBAT.shieldJoulesPerHp)} J of stored power` });
+    const from = upgradedFrom(id);
+    const up = MACHINE_UPGRADES.get(id);
+    if (from) rows.push({ label: 'Made from', value: `${getItem(from).name}, upgraded in place` });
+    if (up) rows.push({ label: 'Upgrades to', value: `${getItem(up.to).name} (${up.needs.map((x) => `${x.n} ${getItem(x.item).name}`).join(', ')})` });
     if (m.kind === 'defense' && m.usage) rows.push({ label: 'Power', value: `${fmt(m.usage)} J/t` });
   }
   if (def.category === 'launcher' && def.tier) {
