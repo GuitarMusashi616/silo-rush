@@ -34,6 +34,11 @@ export function freshCount(state: GameState, item: ItemId): number {
   return (state.inv[item] ?? 0) - pieces(state, item).length;
 }
 
+/** How many can be used up in a recipe: enchanted pieces are never crafted away. */
+export function usableCount(state: GameState, item: ItemId): number {
+  return (state.inv[item] ?? 0) - pieces(state, item).filter((p) => Object.keys(p.ench ?? {}).length > 0).length;
+}
+
 /** The more enchanted the better, then the less worn. */
 function worth(p: ToolSlot): number {
   return Object.values(p.ench ?? {}).reduce((a, b) => a + b, 0) * 1_000_000 - p.damage;

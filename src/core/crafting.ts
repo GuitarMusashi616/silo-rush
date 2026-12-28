@@ -1,7 +1,7 @@
 import { getItem } from '../data/items';
 import { CRAFT_RECIPES, MACHINE_RECIPES } from '../data/recipes';
 import type { GameEvent } from './events';
-import { add, take } from './inventory';
+import { add, take, usableCount } from './inventory';
 import type { GameState } from './state';
 import type { CraftRecipe, ItemId, MachineRecipe, Stack } from './types';
 
@@ -81,7 +81,7 @@ export function checkCraft(state: GameState, recipe: CraftRecipe): CraftCheck {
   const missing: Stack[] = [];
   let max = Number.MAX_SAFE_INTEGER;
   for (const ing of ingredients(recipe)) {
-    const have = state.inv[ing.item] ?? 0;
+    const have = usableCount(state, ing.item);
     max = Math.min(max, Math.floor(have / ing.n));
     if (have < ing.n) missing.push({ item: ing.item, n: ing.n - have });
   }
@@ -96,6 +96,7 @@ export function checkCraft(state: GameState, recipe: CraftRecipe): CraftCheck {
     max = 0;
   } else if (missing.length > 0) {
     blocker = `Missing ${missing.map((m) => `${m.n} ${getItem(m.item).name}`).join(', ')}`;
+    if (missing.some((m) => usableCount(state, m.item) < (state.inv[m.item] ?? 0))) blocker += ' (enchanted ones are kept)';
   }
   return { max: missing.length > 0 ? 0 : max, blocker, missing };
 }

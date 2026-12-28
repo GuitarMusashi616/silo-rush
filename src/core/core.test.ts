@@ -936,6 +936,23 @@ describe('several of the same gear', () => {
     expect(s.equipped.paxel!.damage).toBe(1200 - 250 - (max * 12) / 100);
   });
 
+  it('crafting never uses up an enchanted piece, but takes a worn one', () => {
+    const s = createState(87);
+    for (const id of ['crafting_table', 'steel_axe', 'steel_pickaxe', 'steel_shovel']) add(s, id, 1);
+    add(s, 'stick', 2);
+    const enchanted = { item: 'steel_pickaxe', damage: 3, ench: { fortune: 1 } };
+    s.gear['steel_pickaxe'] = [enchanted];
+    const paxel = recipeFor('steel_paxel');
+    expect(checkCraft(s, RECIPE_BY_ID.get(paxel)!).blocker).toBe('Missing 1 Steel Pickaxe (enchanted ones are kept)');
+    applyAction(s, { t: 'craft', recipe: paxel, times: 1 });
+    expect(s.inv['steel_paxel']).toBeUndefined();
+    add(s, 'steel_pickaxe', 1);
+    s.gear['steel_pickaxe']!.push({ item: 'steel_pickaxe', damage: 200 });
+    applyAction(s, { t: 'craft', recipe: paxel, times: 1 });
+    expect(s.inv).toMatchObject({ steel_paxel: 1, steel_pickaxe: 1 });
+    expect(s.gear['steel_pickaxe']).toEqual([enchanted]);
+  });
+
   it('needs an anvil and the levels, and refuses a pointless one', () => {
     const s = anvilState(86);
     s.equipped.sword = { item: 'diamond_sword', damage: 0 };
