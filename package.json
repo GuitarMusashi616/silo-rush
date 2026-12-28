@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "validate-data": "vitest run src/data"
+    "validate-data": "vitest run src/data",
+    "relay": "npx wrangler dev --config server/wrangler.toml --port 8787",
+    "relay:deploy": "npx wrangler deploy --config server/wrangler.toml"
   },
   "dependencies": {
     "preact": "^10.26.0"

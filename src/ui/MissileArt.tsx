@@ -58,41 +58,42 @@ const TRAIL: Record<Style, string> = {
 };
 
 /** Where a missile is along its arc at fraction f, with a homing missile's weave. */
-export function pathXY(m: Missile, f: number): { x: number; y: number } {
-  if (m.from === m.to) return { x: m.from === 0 ? XL : XR, y: GROUND - 10 - 34 * Math.sin(Math.PI * f) };
-  const x = m.from === 0 ? XL + f * (XR - XL) : XR - f * (XR - XL);
+/** The map always shows your own base on the left. */
+export function pathXY(m: Missile, mine: boolean, f: number): { x: number; y: number } {
+  if (m.from === m.to) return { x: mine ? XL : XR, y: GROUND - 10 - 34 * Math.sin(Math.PI * f) };
+  const x = mine ? XL + f * (XR - XL) : XR - f * (XR - XL);
   let y = GROUND - 6 - 25 * (1 - f) - 80 * Math.sin(Math.PI * f);
   if (styleOf(m.item) === 'homing') y += 4 * Math.sin(f * 40);
   return { x, y };
 }
 
-function heading(m: Missile, f: number): number {
-  const a = pathXY(m, Math.max(0, f - 0.01));
-  const b = pathXY(m, Math.min(1, f + 0.01));
+function heading(m: Missile, mine: boolean, f: number): number {
+  const a = pathXY(m, mine, Math.max(0, f - 0.01));
+  const b = pathXY(m, mine, Math.min(1, f + 0.01));
   return (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
 }
 
 export function MissileSprite({ m, mine, now }: { m: Missile; mine: boolean; now: number }) {
   const f = Math.min(1, m.pos / m.dist);
-  const { x, y } = pathXY(m, f);
+  const { x, y } = pathXY(m, mine, f);
   const style = styleOf(m.item);
   const def = getItem(m.item);
   const body = def.accent ?? def.color;
   const trail = TRAIL[style];
-  const angle = heading(m, f);
+  const angle = heading(m, mine, f);
   // Smoke: points back along the path, fading out.
   const len = style === 'hyper' ? 0.3 : style === 'gas' ? 0.18 : 0.12;
   const n = style === 'hyper' ? 2 : 9;
   const puffs = Array.from({ length: n }, (_, i) => {
     const k = (i + 1) / n;
-    return { ...pathXY(m, Math.max(0, f - len * k)), k };
+    return { ...pathXY(m, mine, Math.max(0, f - len * k)), k };
   });
   const pulse = 0.5 + 0.5 * Math.sin(now / 120 + m.id);
   const split = style === 'cluster' && f > 0.6;
   return (
     <g class={`missile s-${style}`}>
       {/* Launch smoke at the pad for the first part of the climb. */}
-      {f < 0.08 && <LaunchPuff x={m.from === 0 ? XL : XR} f={f / 0.08} />}
+      {f < 0.08 && <LaunchPuff x={mine ? XL : XR} f={f / 0.08} />}
       {style === 'hyper' ? (
         <line x1={puffs[1]!.x} y1={puffs[1]!.y} x2={x} y2={y} stroke={trail} stroke-width="1.5" opacity="0.8" stroke-linecap="round" />
       ) : (
@@ -208,7 +209,7 @@ export function useExplosions(store: GameStore, lastPos: Map<number, { x: number
             const dmg = w?.damage ?? e.damage;
             // Radius grows with damage: a condensed missile is a pop, antimatter fills the sky.
             const r = 8 + Math.sqrt(dmg) * 1.6;
-            add.push({ id: nextBoom++, x: e.side === 0 ? XL : XR, y: GROUND - 6, r, item: e.item, style: styleOf(e.item), at: now });
+            add.push({ id: nextBoom++, x: e.side === store.me ? XL : XR, y: GROUND - 6, r, item: e.item, style: styleOf(e.item), at: now });
           } else if (e.type === 'intercepted') {
             const p = lastPos.get(e.missile);
             if (p) add.push({ id: nextBoom++, x: p.x, y: p.y, r: 9, style: 'emp', at: now, air: true });

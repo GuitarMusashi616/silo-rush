@@ -29,6 +29,9 @@ missile launchers, and flatten the rival's base before it flattens yours.
 - **Fight:** assemble a launcher (platform, frame, control panel), arm it
   with a missile and fire. Radar, anti-ballistic missiles, the EMP Tower and
   a forcefield keep you alive.
+- **Online:** 🌐 Online hosts or joins a 1v1 room. Public rooms are listed for
+  everyone; private ones need the room code or invite link. Rooms have a chat,
+  before, during and after the match. Reloading the page puts you back in.
 - **Storage:** right-click an item to see what it is used in; drag it to the
   bin to throw it away (with undo).
 
@@ -46,6 +49,40 @@ npm run build    # static build in dist/
 Every push to `main` is tested, built and deployed to GitHub Pages by
 `.github/workflows/deploy.yml`.
 
+## Online play
+
+Free to run, with no server of our own. The only thing a service has to do is
+pass short messages between browsers (the `Bus` interface in `src/net/bus.ts`).
+Once a match starts, the players connect directly (WebRTC) when their networks
+allow it, and stay on the service when not.
+
+Pick the service with `VITE_NET_PROVIDERS`, in `.env.local` or as a repository
+variable on GitHub (Settings → Secrets and variables → Actions → Variables).
+Several, separated by commas, are used side by side.
+
+| Provider | Needs | Free limits | Good for |
+| --- | --- | --- | --- |
+| `mqtt` (default) | nothing | Shared public brokers (EMQX, HiveMQ, Mosquitto), no guarantees | Starting out |
+| `relay` | a Cloudflare account: `npm run relay:deploy`, then set `VITE_RELAY_URL` to the `https://…workers.dev` address it prints | 100,000 requests a day, with 20 messages counted as one | Something dependable |
+| `supabase` | a Supabase project: `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY` (the anon / publishable key) | 200 connections, 100 messages a second, 2 million messages a month | If you use Supabase anyway |
+| `local` | nothing | Tabs of one browser | Trying things out |
+
+`?net=local` in the address overrides the choice for a test. `npm run relay`
+runs the relay on your own machine (`VITE_RELAY_URL=ws://localhost:8787`).
+
+To add a service, write a `Bus` in `src/net/providers/` and list it in
+`src/net/config.ts`. It may lose, repeat or reorder messages.
+
+- **Privacy:** what is said in a room is encrypted with a key made from its
+  code, so a public broker cannot read it. The code of a *public* room is
+  public. A direct connection shows each player's IP address to the other;
+  `VITE_NET_DIRECT=off` prevents that.
+- **Versions:** both players need the same build of the simulation. Rooms from
+  another one show as "other version".
+- **Cheating:** both browsers run the whole match and compare fingerprints, so
+  editing your own inventory does not work. A modified client can still see
+  the opponent's base or click very fast.
+
 ## Layout
 
 - `src/data/`: items, recipes, machines, gathering zones, goals, balance.
@@ -54,6 +91,10 @@ Every push to `main` is tested, built and deployed to GitHub Pages by
 - `src/core/`: the deterministic simulation (integer math, seeded RNG, 20
   ticks per second). Every change goes through `applyAction()`, so an AI or a
   remote peer can drive it and matches can be replayed.
+- `src/net/`: online play. `bus.ts` and `providers/` carry messages, `link.ts`
+  makes them reliable, `room.ts` is the room, `lobby.ts` the public list and
+  `duel.ts` keeps the two simulations in step while your own clicks show at once.
+- `server/`: the optional relay for Cloudflare.
 - `src/ui/`: Preact UI, item icons (generated SVG, no game textures) and the
   animation layer (`fx.ts`).
 
@@ -72,5 +113,7 @@ real-time missile flight, radar (500 blocks), anti-ballistic missiles, the EMP
 Tower (150 blocks), the MFFS forcefield (fortron), and a scripted training
 rival at four difficulties and three map distances.
 
+Online: 1v1 rooms, public or private, with chat, rematches and reconnecting.
+
 Next: an AI opponent that actually gathers and crafts, progression (campaign,
-splits, daily seed), then peer-to-peer multiplayer.
+splits, daily seed).

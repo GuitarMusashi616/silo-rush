@@ -1,6 +1,6 @@
 // Shared type definitions for game data and simulation state.
 // All simulation numbers are integers so the game stays deterministic across
-// browsers (needed later for peer-to-peer lockstep multiplayer).
+// browsers (online matches run the same simulation on both sides: see src/net/).
 
 export type ItemId = string;
 

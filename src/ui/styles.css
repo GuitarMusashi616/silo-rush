@@ -2797,3 +2797,46 @@ button.link {
 .mobile .machine select { max-width: 78%; min-height: 36px; background: var(--bg); color: var(--text); }
 .mobile .machine-grid:empty::before { content: 'Craft a machine in the book to place it here.'; color: var(--muted); }
 body:has(.mobile) .slot-pop button { min-height: 40px; }
+
+/* ── Online play ─────────────────────────────────────────────────────── */
+.online-link { width: 100%; justify-content: center; padding: 10px; margin-top: 8px; }
+.btn.wide { width: 100%; justify-content: center; padding: 10px; margin-top: 14px; }
+.modal .tabs { margin: 12px 0; }
+.modal .tab { flex: 1; padding: 8px; font-size: 13px; }
+.field { display: block; flex: 1; min-width: 0; }
+.field > span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.field .search { margin: 0; }
+.code-row { display: flex; align-items: flex-end; gap: 8px; }
+.code-row .btn { height: 42px; padding: 0 20px; }
+.code-input { height: 42px; font: 700 18px ui-monospace, Consolas, monospace; letter-spacing: 5px; }
+.room-list { list-style: none; margin: 0; padding: 0; min-height: 150px; max-height: 38vh; overflow-y: auto; }
+.room-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.room-list li:last-child { border: 0; }
+.room-list li > div { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.room-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.room-head > div { flex: 1; display: flex; flex-direction: column; }
+.room-code { font: 800 26px ui-monospace, Consolas, monospace; letter-spacing: 5px; color: #ffd27a; user-select: all; }
+.seats { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+.seat { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.seat.ready { border-color: var(--ok); }
+.seat.empty { border-style: dashed; }
+.chat { display: flex; flex-direction: column; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: #14171c; }
+.chat ol { list-style: none; margin: 0; padding: 8px 10px; height: 130px; overflow-y: auto; font-size: 13px; overflow-wrap: anywhere; }
+.chat li { padding: 1px 0; }
+.chat .from-me b { color: var(--accent); }
+.chat .from-them b { color: #ff9377; }
+.chat .from-system { color: var(--muted); font-size: 12px; }
+.chat form { display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); }
+.chat .search { margin: 0; flex: 1; min-width: 0; }
+.chat-dock { position: fixed; right: 14px; bottom: 46px; z-index: 55; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: min(320px, calc(100vw - 20px)); pointer-events: none; }
+.chat-dock > * { pointer-events: auto; box-shadow: 0 4px 14px #000a; }
+.chat-dock .chat { width: 100%; margin: 0; }
+.chat-dock .chat ol { height: min(240px, 32vh); }
+.unread { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.net-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.net-state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.net-state.lost i { background: var(--bad); }
+.net-banner { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 58; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 20px); padding: 8px 14px; border: 1px solid var(--warn); border-radius: 8px; background: #2a2412; box-shadow: 0 4px 14px #000a; }
+.net-banner.lost { border-color: var(--bad); background: #2a1a16; }
+.mobile .chat-dock { right: 10px; bottom: calc(96px + env(safe-area-inset-bottom)); }
+.mobile .net-state { max-width: 32vw; }

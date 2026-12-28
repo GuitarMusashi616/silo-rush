@@ -84,6 +84,11 @@ export function createMatch(seed: number, opts: MatchOptions): Match {
   };
 }
 
+/** A match between two people: no scripted rival. Player 0 is the host. */
+export function createDuel(seed: number, distance: number): Match {
+  return { ...createMatch(seed, { distance, difficulty: 'recruit' }), rival: null };
+}
+
 const num = (n: number) => n.toLocaleString('en-US');
 const name = (item: ItemId) => getItem(item).name;
 const secs = (ticks: number) => `${Math.ceil(ticks / 20)}s`;
@@ -128,21 +133,28 @@ function fire(match: Match, side: number, uid: number, events: GameEvent[]): voi
   const to = wh.self ? side : 1 - side;
   const dist = (wh.self ? 100 : match.distance) * 1000;
   const speed = wh.speed * 50; // blocks/s → milli-blocks per tick
-  const m: Missile = { id: match.nextId++, from: side, to, item: silo.missile, dist, pos: 0, speed, seen: false, engaged: false, launchedAt: match.tick };
+  p.combat.fired++;
+  // Numbered per side, so one player's launch never renumbers the other's
+  // missiles when an online match re-runs its last few ticks.
+  const id = 1000 + p.combat.fired * 2 + side;
+  const m: Missile = { id, from: side, to, item: silo.missile, dist, pos: 0, speed, seen: false, engaged: false, launchedAt: match.tick };
   match.missiles.push(m);
   silo.missile = null;
   silo.cooldown = COMBAT.reloadTicks;
-  p.combat.fired++;
   const eta = Math.ceil(dist / speed);
   events.push({ type: 'launched', side, uid, missile: m.id, item: m.item, eta });
   log(match, side, `🚀 Launched ${name(m.item)}, impact in ${secs(eta)}`);
 }
 
-/** Advance the whole match by one tick. Returns events for player 0's screen. */
-export function matchStep(match: Match): GameEvent[] {
+/**
+ * Advance the whole match by one tick. Returns events for player `viewer`'s
+ * screen; the viewer never affects the simulation itself.
+ */
+export function matchStep(match: Match, viewer = 0): GameEvent[] {
   if (match.winner !== null) return [];
-  const out = step(match.players[0]!);
-  step(match.players[1]!);
+  const a = step(match.players[0]!);
+  const b = step(match.players[1]!);
+  const out = viewer === 0 ? a : b;
   if (match.rival) stepRival(match, match.rival);
 
   for (const m of [...match.missiles]) {
@@ -275,7 +287,8 @@ function impact(match: Match, m: Missile, out: GameEvent[]): void {
     match.winner = m.from;
     match.endedAt = match.tick;
     out.push({ type: 'gameOver', winner: m.from });
-    log(match, -1, m.from === 0 ? '🏆 Enemy base destroyed. Victory!' : '☠ Your base was destroyed.', m.from === 0 ? 'good' : 'bad');
+    log(match, m.from, '🏆 Enemy base destroyed. Victory!', 'good');
+    log(match, 1 - m.from, '☠ Your base was destroyed.', 'bad');
   }
 }
 

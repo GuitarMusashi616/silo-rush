@@ -32,7 +32,7 @@ export type GameEvent =
   | { type: 'enchanted'; item: ItemId; ench: Record<string, number> }
   | { type: 'repaired'; item: ItemId }
   | { type: 'ground'; item: ItemId }
-  // Combat. `side` is the player index the event is about (0 = the local player).
+  // Combat. `side` is the player index the event is about (the store's `me` is the local player).
   | { type: 'assembled'; side: number; uid: number; tier: number }
   | { type: 'armed'; side: number; uid: number; item: ItemId }
   | { type: 'disarmed'; side: number; uid: number; item: ItemId }

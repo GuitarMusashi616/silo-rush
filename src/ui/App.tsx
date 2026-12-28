@@ -17,13 +17,15 @@ import { StatusBar } from './StatusBar';
 import { useStore, type GameStore } from './store';
 import { GameOverDialog, NewGameDialog } from './Dialogs';
 import { WarRoom } from './WarRoom';
+import type { Online } from './online';
+import { ChatDock, ConnectionBanner, OnlineDialog, OnlineResultDialog, RoomDialog } from './OnlineUi';
 
 const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const views = ['Gather', 'Storage', 'Base', 'War', 'Book'] as const;
 const HOLD_CLICKS_PER_SECOND = 10;
 
-export function App({ store }: { store: GameStore }) {
+export function App({ store, online }: { store: GameStore; online: Online }) {
   const state = useStore(store);
   const [ctx, setCtx] = useState<ContextId>('woodcutting');
   const [pinned, setPinned] = useState<string | null>(null);
@@ -49,21 +51,39 @@ export function App({ store }: { store: GameStore }) {
   };
   const [lastCraft, setLastCraft] = useState<LastCraft | null>(null);
   const [setup, setSetup] = useState(store.match.tick === 0);
+  const [lobby, setLobby] = useState(!!online.invite || !!online.error);
+  const room = store.room;
+  const inMatch = store.online;
+  /** An online dialog covers the game. */
+  const covered = lobby || (!!room && (!inMatch || room.result !== null));
+  const closeLobby = () => {
+    setLobby(false);
+    online.stopBrowsing();
+  };
+  const duel = inMatch ? room!.duel : null;
+  useEffect(() => {
+    if (!duel) return;
+    setSettings(false);
+    setLobby(false);
+    setPinned(null);
+    setLastCraft(null);
+    setView('Gather');
+  }, [duel]);
 
   useEffect(() => initFx(store), [store]);
   useEffect(() => initAudio(store), [store]);
 
   useLayoutEffect(() => {
-    store.paused = setup || settings;
-  }, [store, setup, settings]);
+    store.paused = setup || settings || lobby;
+  }, [store, setup, settings, lobby]);
 
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.repeat && !setup && store.match.winner === null && !document.querySelector('.slot-pop')) setSettings(v => !v);
+      if (e.key === 'Escape' && !e.repeat && !covered && (inMatch || !setup) && store.match.winner === null && !document.querySelector('.slot-pop')) setSettings(v => !v);
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
-  }, [setup, store]);
+  }, [setup, store, covered, inMatch]);
 
   useEffect(
     () =>
@@ -150,6 +170,13 @@ export function App({ store }: { store: GameStore }) {
           ⏱ {fmtTime(state.tick)}
         </span>
         <span class="spacer" />
+        {inMatch ? (
+          <span class={`net-state ${room!.connected ? '' : 'lost'}`} title={room!.isDirect ? 'Connected directly' : 'Connected through the relay'}>
+            <i aria-hidden="true" /> vs {store.rivalName}
+          </span>
+        ) : (
+          <button class="btn small" onClick={() => setLobby(true)}>🌐 Online</button>
+        )}
         <button class="btn small" onClick={() => setSettings(true)}>⚙ Menu</button>
       </header>
       <main class="columns">
@@ -180,18 +207,27 @@ export function App({ store }: { store: GameStore }) {
       </nav>}
       {settings && <div class="modal-backdrop">
         <div class="modal settings" role="dialog" aria-modal="true" aria-label="Settings">
-          <h2>Paused</h2>
+          <h2>{inMatch ? 'Menu' : 'Paused'}</h2>
+          {inMatch && <p class="muted small">The match keeps running.</p>}
           <h3>Sound & music</h3>
           <AudioControls />
           <div class="modal-actions">
-            <button class="btn" onClick={() => { setSettings(false); setSetup(true); }}>New game</button>
+            {inMatch
+              ? <button class="btn" onClick={() => { if (confirm('Give up this match?')) { setSettings(false); room!.surrender(); } }}>Surrender</button>
+              : <button class="btn" onClick={() => { setSettings(false); setSetup(true); }}>New game</button>}
             <button class="btn primary" autoFocus onClick={() => setSettings(false)}>Resume</button>
           </div>
         </div>
       </div>}
-      {setup && (
+      {inMatch && <ConnectionBanner room={room!} />}
+      {inMatch && room!.result === null && <ChatDock key={room!.code} room={room!} />}
+      {room && inMatch && room.result && <OnlineResultDialog store={store} room={room} onLeave={() => online.leave()} />}
+      {room && !inMatch && <RoomDialog online={online} room={room} onLeave={() => { online.leave(); setLobby(true); }} />}
+      {lobby && !room && <OnlineDialog online={online} onClose={closeLobby} />}
+      {setup && !covered && !inMatch && (
         <NewGameDialog
           initial={store.options()}
+          onOnline={() => setLobby(true)}
           onClose={store.match.tick > 0 && store.match.winner === null ? () => setSetup(false) : undefined}
           onStart={(o) => {
             if (store.match.tick > 0 && store.match.winner === null && !confirm('Abandon the current match?')) return;
@@ -203,7 +239,7 @@ export function App({ store }: { store: GameStore }) {
           }}
         />
       )}
-      {!setup && store.match.winner !== null && <GameOverDialog match={store.match} onAgain={() => setSetup(true)} />}
+      {!setup && !room && !lobby && store.match.winner !== null && <GameOverDialog match={store.match} onAgain={() => setSetup(true)} />}
     </div>
   );
 }

@@ -1,0 +1,16 @@
+name = "silo-rush-relay"
+main = "relay.js"
+compatibility_date = "2025-09-01"
+
+[vars]
+# Comma separated origins that may connect, e.g. "https://you.github.io". Empty: any.
+ALLOWED_ORIGINS = ""
+
+[[durable_objects.bindings]]
+name = "TOPIC"
+class_name = "Topic"
+
+# The free plan only has SQLite-backed Durable Objects. Nothing is stored.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Topic"]

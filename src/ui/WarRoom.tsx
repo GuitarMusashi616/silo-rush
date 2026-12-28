@@ -5,15 +5,14 @@ import { getItem } from '../data/items';
 import { canAssemble } from '../core/launchers';
 import { hasRadar } from '../core/machines';
 import { visibleMissiles, type Match, type Missile } from '../core/match';
-import { getRival } from '../core/rival';
 import type { GameState, Silo } from '../core/state';
 import { Bar, Icon, Panel } from './common';
 import { fmt, fmtTime } from './format';
 import type { GameStore } from './store';
 import { Explosion, GROUND, MissileSprite, pathXY, useExplosions, XL, XR } from './MissileArt';
 
-function missileXY(m: Missile): { x: number; y: number } {
-  return pathXY(m, Math.min(1, m.pos / m.dist));
+function missileXY(m: Missile, me: number): { x: number; y: number } {
+  return pathXY(m, m.from === me, Math.min(1, m.pos / m.dist));
 }
 
 /** Last drawn spot of each missile, so a shot-down one explodes where it was. */
@@ -23,12 +22,13 @@ const eta = (m: Missile) => Math.ceil((m.dist - m.pos) / m.speed);
 
 export function WarRoom({ store, state }: { store: GameStore; state: GameState }) {
   const match = store.match;
-  const rival = match.players[1]!;
-  const plan = match.rival ? getRival(match.rival.difficulty) : null;
-  const missiles = visibleMissiles(match, 0);
-  const incoming = missiles.filter((m) => m.to === 0 && m.from !== 0);
-  const outgoing = missiles.filter((m) => m.from === 0);
-  const log = match.log.filter((l) => l.side === 0 || l.side === -1).slice(-7).reverse();
+  const me = store.me;
+  const rival = match.players[1 - me]!;
+  const foe = store.rivalName;
+  const missiles = visibleMissiles(match, me);
+  const incoming = missiles.filter((m) => m.to === me && m.from !== me);
+  const outgoing = missiles.filter((m) => m.from === me);
+  const log = match.log.filter((l) => l.side === me || l.side === -1).slice(-7).reverse();
 
   return (
     <Panel
@@ -36,13 +36,13 @@ export function WarRoom({ store, state }: { store: GameStore; state: GameState }
       class="warroom"
       extra={
         <span class="muted small">
-          {plan ? `vs ${plan.name}` : 'Sandbox'} · {fmt(match.distance)} blocks apart
+          {foe ? `vs ${foe}` : 'Sandbox'} · {fmt(match.distance)} blocks apart
         </span>
       }
     >
       <div class="hp-row">
         <BaseHp label="Your base" p={state} you />
-        <BaseHp label={plan?.name ?? 'Rival'} p={rival} />
+        <BaseHp label={foe ?? 'Rival'} p={rival} />
       </div>
       <BattleMap store={store} match={match} state={state} />
       <Effects state={state} />
@@ -62,7 +62,7 @@ export function WarRoom({ store, state }: { store: GameStore; state: GameState }
         <ul class="flights" aria-label="Your missiles in flight">
           {outgoing.map((m) => (
             <li key={m.id}>
-              <span class="status ok">{m.to === 0 ? 'Self' : 'Outbound'}</span>
+              <span class="status ok">{m.to === me ? 'Self' : 'Outbound'}</span>
               <Icon item={m.item} size={18} /> {getItem(m.item).name}
               <span class="eta">{fmtTime(eta(m))}</span>
             </li>
@@ -113,8 +113,9 @@ function BattleMap({ store, match, state }: { store: GameStore; match: Match; st
   const empW = Math.min(span, (COMBAT.empRadius / match.distance) * span);
   const hasEmp = state.machines.some((m) => m.item === 'emp_tower');
   const empReady = state.machines.some((m) => m.item === 'emp_tower' && m.status === 'ready');
-  const missiles = visibleMissiles(match, 0);
-  const rival = match.players[1]!;
+  const me = store.me;
+  const missiles = visibleMissiles(match, me);
+  const rival = match.players[1 - me]!;
   return (
     <svg class="battlemap" viewBox="0 -32 600 164" role="img" aria-label="Battle map: your base on the left, the rival on the right">
       <defs>
@@ -143,16 +144,16 @@ function BattleMap({ store, match, state }: { store: GameStore; match: Match; st
         {fmt(match.distance)} blocks
       </text>
       {missiles.map((m) => {
-        lastPos.set(m.id, missileXY(m));
-        return <MissileSprite key={m.id} m={m} mine={m.from === 0} now={now} />;
+        lastPos.set(m.id, missileXY(m, me));
+        return <MissileSprite key={m.id} m={m} mine={m.from === me} now={now} />;
       })}
       {lastPos.size > 64 && pruneLastPos(missiles)}
       {match.interceptors
-        .filter((i) => i.side === 0)
+        .filter((i) => i.side === me)
         .map((i) => {
           const t = match.missiles.find((m) => m.id === i.target);
           if (!t) return null;
-          const { x, y } = missileXY(t);
+          const { x, y } = missileXY(t, me);
           const f = 1 - i.eta / COMBAT.abmFlightTicks;
           const ax = XL + (x - XL) * f;
           const ay = GROUND - 4 + (y - GROUND + 4) * f;

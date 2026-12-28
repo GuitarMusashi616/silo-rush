@@ -25,7 +25,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Online play works without any of these; see "Online play" in the README.
       - run: npm run build
+        env:
+          VITE_NET_PROVIDERS: ${{ vars.VITE_NET_PROVIDERS }}
+          VITE_MQTT_BROKERS: ${{ vars.VITE_MQTT_BROKERS }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_KEY: ${{ vars.VITE_SUPABASE_KEY }}
+          VITE_RELAY_URL: ${{ vars.VITE_RELAY_URL }}
+          VITE_NET_DIRECT: ${{ vars.VITE_NET_DIRECT }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

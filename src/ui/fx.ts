@@ -28,7 +28,7 @@ export function initFx(store: GameStore): () => void {
   toastBox = document.createElement('div');
   toastBox.className = 'toasts';
   document.body.appendChild(toastBox);
-  const off = store.onEvents((events) => handle(events));
+  const off = store.onEvents((events) => handle(events, store.me));
   return () => {
     off();
     layer?.remove();
@@ -139,7 +139,7 @@ function pulse(selector: string, cls: string): void {
   node.classList.add(cls);
 }
 
-function handle(events: GameEvent[]): void {
+function handle(events: GameEvent[], me: number): void {
   let gatherFx = 0;
   for (const e of events) {
     switch (e.type) {
@@ -276,24 +276,24 @@ function handle(events: GameEvent[]): void {
         toast(e.message, 'bad');
         break;
       case 'launched':
-        if (e.side === 0) {
+        if (e.side === me) {
           pulse(`[data-silo="${e.uid}"]`, 'pop');
           toast(`🚀 ${getItem(e.item).name} away: impact in ${Math.ceil(e.eta / 20)}s`, 'good');
         }
         break;
       case 'detected':
-        if (e.side === 0) toast(`📡 ${getItem(e.item).name} incoming: ${Math.ceil(e.eta / 20)}s`, 'bad');
+        if (e.side === me) toast(`📡 ${getItem(e.item).name} incoming: ${Math.ceil(e.eta / 20)}s`, 'bad');
         break;
       case 'intercepted':
         toast(
-          e.side === 0
+          e.side === me
             ? `🎯 ${e.by === 'emp' ? 'EMP Tower' : 'ABM'} destroyed an incoming ${getItem(e.item).name}`
             : `Your ${getItem(e.item).name} was shot down`,
-          e.side === 0 ? 'good' : 'bad',
+          e.side === me ? 'good' : 'bad',
         );
         break;
       case 'abmMissed':
-        if (e.side === 0) toast(`ABM missed the ${getItem(e.item).name}!`, 'bad');
+        if (e.side === me) toast(`ABM missed the ${getItem(e.item).name}!`, 'bad');
         break;
       case 'impact': {
         if (e.effect === 'heal') {
@@ -303,7 +303,7 @@ function handle(events: GameEvent[]): void {
         const bits = [`−${e.damage} HP`];
         if (e.absorbed) bits.push(`shield −${e.absorbed}`);
         if (e.wrecked.length) bits.push(`wrecked ${e.wrecked.map((w) => getItem(w).name).join(', ')}`);
-        if (e.side === 0) {
+        if (e.side === me) {
           toast(`💥 Hit by ${getItem(e.item).name}: ${bits.join(' · ')}`, 'bad');
           shake();
         } else toast(`💥 Your ${getItem(e.item).name} hit: ${bits.join(' · ')}`, 'split');

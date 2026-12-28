@@ -1,11 +1,14 @@
 // Owns the game state in the browser: runs the fixed 20 Hz tick loop, routes
 // player actions through applyAction(), saves to localStorage and tells the
-// UI when to redraw.
+// UI when to redraw. During an online match the room runs the simulation
+// instead, and the solo match waits where it was.
 import { useEffect, useState } from 'preact/hooks';
 import { BALANCE } from '../data/balance';
 import type { GameEvent } from '../core/events';
 import type { Action } from '../core/game';
 import { createMatch, matchApply, matchStep, type Match, type MatchOptions } from '../core/match';
+import { getRival } from '../core/rival';
+import type { Room } from '../net/room';
 import { upgradeState, type GameState } from '../core/state';
 
 const SAVE_KEY = 'silo-rush-save-v2';
@@ -16,7 +19,10 @@ const TICK_MS = 1000 / BALANCE.ticksPerSecond;
 export type EventListener = (events: GameEvent[]) => void;
 
 export class GameStore {
-  match: Match;
+  /** The match against the training rival (the one that is saved). */
+  private solo: Match;
+  /** The online room we are in, if any. */
+  room: Room | null = null;
   version = 0;
   paused = false;
   private listeners = new Set<() => void>();
@@ -27,12 +33,31 @@ export class GameStore {
   private saveTimer = 0;
 
   constructor() {
-    this.match = this.load() ?? createMatch(newSeed(), this.options());
+    this.solo = this.load() ?? createMatch(newSeed(), this.options());
+  }
+
+  /** An online match is on screen (its result stays up until dismissed). */
+  get online(): boolean {
+    return !!this.room?.duel && (this.room.phase === 'playing' || this.room.result !== null);
+  }
+
+  get match(): Match {
+    return this.online ? this.room!.duel!.view : this.solo;
+  }
+
+  /** Which of the match's two players is the local one. */
+  get me(): number {
+    return this.online ? this.room!.duel!.me : 0;
+  }
+
+  get rivalName(): string | null {
+    if (this.online) return this.room!.foeName;
+    return this.solo.rival ? getRival(this.solo.rival.difficulty).name : null;
   }
 
   /** The local player's base. */
   get state(): GameState {
-    return this.match.players[0]!;
+    return this.match.players[this.me]!;
   }
 
   options(): MatchOptions {
@@ -55,8 +80,13 @@ export class GameStore {
   }
 
   dispatch(action: Action): GameEvent[] {
-    if (this.paused) return [];
-    const events = matchApply(this.match, 0, action);
+    if (this.online) {
+      const events = this.room!.phase === 'playing' ? this.room!.duel!.act(action) : [];
+      this.emit(events);
+      return events;
+    }
+    if (this.paused || this.room) return [];
+    const events = matchApply(this.solo, 0, action);
     this.emit(events);
     return events;
   }
@@ -65,12 +95,12 @@ export class GameStore {
   private frame(now: number): void {
     const dt = Math.min(now - this.last, 60_000);
     this.last = now;
-    if (this.paused) return;
+    if (this.paused || this.room) return;
     this.acc += dt;
     const events: GameEvent[] = [];
     let n = 0;
     while (this.acc >= TICK_MS && n < BALANCE.maxCatchUpTicksPerFrame) {
-      events.push(...matchStep(this.match));
+      events.push(...matchStep(this.solo));
       this.acc -= TICK_MS;
       n++;
     }
@@ -78,7 +108,10 @@ export class GameStore {
     if (n > 0) this.emit(events);
   }
 
-  private emit(events: GameEvent[]): void {
+  /** Show what happened: animations, sounds and a redraw. */
+  emit(events: GameEvent[]): void {
+    // Nobody watches a background tab (online matches keep running there): only sound the alarm.
+    if (document.hidden) events = events.filter((e) => e.type === 'detected' || e.type === 'impact' || e.type === 'gameOver');
     // Event listeners run synchronously, before the DOM re-renders, so
     // animations can measure where items were.
     if (events.length) for (const l of this.eventListeners) l(events);
@@ -104,7 +137,7 @@ export class GameStore {
 
   save(): void {
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(this.match));
+      localStorage.setItem(SAVE_KEY, JSON.stringify(this.solo));
     } catch {
       // Storage full or blocked: the game still runs, it just won't persist.
     }
@@ -135,7 +168,7 @@ export class GameStore {
     } catch {
       // ignore
     }
-    this.match = createMatch(newSeed(), opts);
+    this.solo = createMatch(newSeed(), opts);
     this.acc = 0;
     this.save();
     this.emit([]);
