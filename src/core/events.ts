@@ -37,10 +37,12 @@ export type GameEvent =
   | { type: 'armed'; side: number; uid: number; item: ItemId }
   | { type: 'disarmed'; side: number; uid: number; item: ItemId }
   | { type: 'launched'; side: number; uid: number; missile: number; item: ItemId; eta: number }
-  | { type: 'detected'; side: number; missile: number; item: ItemId; eta: number }
-  | { type: 'abmFired'; side: number; missile: number; item: ItemId }
+  // Until a missile hits or is shot down, its target isn't told what it is: no `item` here.
+  | { type: 'detected'; side: number; missile: number; eta: number }
+  | { type: 'abmFired'; side: number; missile: number }
+  | { type: 'empFired'; side: number }
   | { type: 'intercepted'; side: number; missile: number; item: ItemId; by: 'abm' | 'emp' }
-  | { type: 'abmMissed'; side: number; missile: number; item: ItemId }
+  | { type: 'abmMissed'; side: number; missile: number }
   | {
       type: 'impact';
       side: number;

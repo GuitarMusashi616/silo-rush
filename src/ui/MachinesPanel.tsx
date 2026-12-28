@@ -242,6 +242,8 @@ const STATUS: Record<MachineInstance['status'], [string, string]> = {
   offline: ['Offline', 'bad'],
   blocked: ['Output full', 'warn'],
   standby: ['Grid full', 'idle'],
+  spare: ['Spare', 'idle'],
+  'no-fortron': ['No fortron', 'bad'],
 };
 
 export function MachinesPanel({ mobile, store, state, focus }: { mobile: boolean; store: GameStore; state: GameState; focus: Set<string> }) {
@@ -679,6 +681,8 @@ function GeneratorBody({ store, state, m }: { store: GameStore; state: GameState
 
 function DefenseBody({ state, m }: { state: GameState; m: MachineInstance }) {
   const def = getMachine(m.item)!;
+  if (m.status === 'spare') return <span class="muted tiny">Only one works at a time. This one takes over if the other is lost.</span>;
+  if (m.status === 'no-fortron') return <span class="bad-text tiny">No fortron: build a Coercion Deriver to fill the shield.</span>;
   if (def.defense === 'emp') return <Bar value={m.charge} max={def.capacity ?? 1} kind="energy" label={`${fmt(m.charge)} J`} />;
   if (def.defense === 'capacitor' || def.defense === 'projector') {
     return <Bar value={state.shield.fortron} max={state.shield.capacity || 1} kind="shield" label={`${fmt(state.shield.fortron)} fortron`} />;

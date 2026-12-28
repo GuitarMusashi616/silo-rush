@@ -1,7 +1,7 @@
 // ICBM launchers on one player's base: assemble from parts, arm, disarm.
 // Firing needs the other base, so it lives in match.ts.
 import { getItem } from '../data/items';
-import { isLaunchable, WARHEAD_BY_MISSILE } from '../data/combat';
+import { COMBAT, isLaunchable, WARHEAD_BY_MISSILE } from '../data/combat';
 import type { GameEvent } from './events';
 import { add, take } from './inventory';
 import type { GameState } from './state';
@@ -19,6 +19,10 @@ export function canAssemble(state: GameState, tier: number): boolean {
 
 export function assembleLauncher(state: GameState, tier: number, events: GameEvent[]): void {
   if (tier < 1 || tier > 3) return;
+  if (state.silos.length >= COMBAT.maxLaunchers) {
+    events.push({ type: 'error', message: `A base holds ${COMBAT.maxLaunchers} launchers: dismantle one first` });
+    return;
+  }
   if (!canAssemble(state, tier)) {
     events.push({ type: 'error', message: `A Tier ${tier} launcher needs a platform, support frame and control panel` });
     return;
@@ -29,10 +33,15 @@ export function assembleLauncher(state: GameState, tier: number, events: GameEve
   events.push({ type: 'assembled', side: 0, uid, tier });
 }
 
-export function dismantleLauncher(state: GameState, uid: number): void {
+export function dismantleLauncher(state: GameState, uid: number, events: GameEvent[]): void {
   const i = state.silos.findIndex((s) => s.uid === uid);
   if (i < 0) return;
   const s = state.silos[i]!;
+  // Otherwise rebuilding it would skip the reload.
+  if (s.cooldown > 0) {
+    events.push({ type: 'error', message: `Launcher reloading: wait ${Math.ceil(s.cooldown / 20)}s to dismantle it` });
+    return;
+  }
   if (s.missile) add(state, s.missile, 1);
   for (const p of launcherParts(s.tier)) add(state, p, 1);
   state.silos.splice(i, 1);

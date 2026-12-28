@@ -89,7 +89,7 @@ describe('crafting', () => {
     const ev = applyAction(s, { t: 'craft', recipe: recipeFor('incendiary_explosive'), times: 1 });
     const crafted = ev.find((e) => e.type === 'crafted');
     expect(crafted).toBeDefined();
-    expect(s.inv['incendiary_explosive']).toBe(1);
+    expect(s.inv['incendiary_explosive']).toBe(2);
     expect(s.inv['bucket']).toBe(1);
     expect(s.inv['sulfur'] ?? 0).toBe(0);
   });

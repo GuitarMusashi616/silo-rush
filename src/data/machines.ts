@@ -26,8 +26,9 @@ const defs: MachineDef[] = [
   { item: 'grindstone', kind: 'grindstone', slots: 0, ticksPerOp: 0, usage: 0, source: 'vanilla' },
   // Defenses. ICBM radar range 500 and EMP Tower radius 150 come from config/ICBM.cfg;
   // power draws are estimates. capacity = EMP charge (J) or fortron storage.
+  // One of each works at a time (core/machines.ts); extras are spares.
   { item: 'radar_station', kind: 'defense', defense: 'radar', slots: 0, ticksPerOp: 0, usage: 100, source: 'assumed' },
-  { item: 'emp_tower', kind: 'defense', defense: 'emp', slots: 0, ticksPerOp: 0, usage: 1000, capacity: 400_000, source: 'assumed' },
+  { item: 'emp_tower', kind: 'defense', defense: 'emp', slots: 0, ticksPerOp: 0, usage: 1000, capacity: 1_200_000, source: 'assumed' },
   { item: 'coercion_deriver', kind: 'defense', defense: 'deriver', slots: 0, ticksPerOp: 0, usage: 800, source: 'mffs' },
   { item: 'fortron_capacitor', kind: 'defense', defense: 'capacitor', slots: 0, ticksPerOp: 0, usage: 0, capacity: 100_000, source: 'mffs' },
   { item: 'forcefield_projector', kind: 'defense', defense: 'projector', slots: 0, ticksPerOp: 0, usage: 0, capacity: 50_000, source: 'mffs' },

@@ -389,6 +389,7 @@ for (const [id, name, tier, color] of EXPLOSIVES) {
   item(`${id}_missile`, `${name} Missile`, 'missile', '#d0d0d0', 'icbm', { tier, accent: color });
 }
 item('homing_missile', 'Homing Missile', 'missile', '#d0d0d0', 'icbm', { tier: 1, accent: '#3ad83a' });
+item('decoy_missile', 'Decoy Missile', 'missile', '#d0d0d0', 'game', { tier: 1, accent: '#8a8a9a' });
 item('anti_ballistic_missile', 'Anti-ballistic Missile', 'missile', '#d0d0d0', 'icbm', {
   tier: 1,
   accent: '#3a8ad8',

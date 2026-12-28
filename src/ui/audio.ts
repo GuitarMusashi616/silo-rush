@@ -614,6 +614,8 @@ function soundFor(e: GameEvent): [Sfx, number] | null {
       return ['coin', 60];
     case 'toolBroke':
       return ['break', 150];
+    case 'empFired':
+      return ['enchant', 150];
     case 'detected':
       return ['ping', 400];
     case 'intercepted':

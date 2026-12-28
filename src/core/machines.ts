@@ -695,15 +695,16 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
   let demand = 0;
   const active: MachineInstance[] = [];
   const defenses: Array<{ m: MachineInstance; def: MachineDef; want: number }> = [];
-  let shieldCap = 0;
-  let hasProjector = false;
+  // One of each defense works at a time; the others stand by as spares.
+  const first = new Map<string, MachineInstance>();
   for (const m of state.machines) {
     const def = MACHINES.get(m.item)!;
-    if (def.kind === 'defense') {
-      if (def.defense === 'projector') hasProjector = true;
-      if (def.defense === 'projector' || def.defense === 'capacitor') shieldCap += def.capacity ?? 0;
-    }
+    if (def.defense && !first.has(def.defense)) first.set(def.defense, m);
   }
+  const hasProjector = first.has('projector');
+  const capOf = (m?: MachineInstance) => (m && MACHINES.get(m.item)!.capacity) ?? 0;
+  const shieldCap = capOf(first.get('projector')) + capOf(first.get('capacitor'));
+  if (!first.has('emp')) state.emp.charge = 0;
   for (const m of state.machines) {
     const def = MACHINES.get(m.item)!;
     if (def.kind === 'hopper' || def.kind === 'crate') continue;
@@ -712,11 +713,17 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
         m.status = 'offline';
         continue;
       }
+      if (first.get(def.defense!) !== m) {
+        m.status = 'spare';
+        continue;
+      }
       let want = 0;
       if (def.defense === 'radar') want = def.usage;
-      else if (def.defense === 'emp') want = Math.min(def.usage, (def.capacity ?? 0) - m.charge);
+      else if (def.defense === 'emp') want = Math.min(def.usage, (def.capacity ?? 0) - state.emp.charge);
       else if (def.defense === 'deriver' && hasProjector && state.shield.fortron < shieldCap) want = def.usage;
-      if (def.defense === 'capacitor' || def.defense === 'projector') m.status = 'running';
+      if (def.defense === 'capacitor' || def.defense === 'projector') {
+        m.status = state.shield.fortron > 0 ? 'running' : first.has('deriver') ? 'charging' : 'no-fortron';
+      }
       else if (want === 0) m.status = def.defense === 'emp' ? 'ready' : 'idle';
       if (want > 0) {
         demand += want;
@@ -782,13 +789,14 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
     const got = Math.floor((want * ratio) / 1000);
     if (def.defense === 'radar') m.status = ratio >= 1000 ? 'running' : 'no-power';
     else if (def.defense === 'emp') {
-      m.charge = Math.min(def.capacity ?? 0, m.charge + got);
+      state.emp.charge = Math.min(def.capacity ?? 0, state.emp.charge + got);
       m.status = got > 0 ? 'charging' : 'no-power';
     } else if (def.defense === 'deriver') {
       state.shield.fortron += Math.floor((COMBAT.deriverOutput * ratio) / 1000);
       m.status = got > 0 ? 'running' : 'no-power';
     }
   }
+  for (const m of state.machines) if (m.item === 'emp_tower') m.charge = state.emp.charge;
   const sh = state.shield;
   sh.capacity = shieldCap;
   sh.up = hasProjector && !offline && sh.fortron > 0;
@@ -797,6 +805,23 @@ export function stepMachines(state: GameState, events: GameEvent[]): void {
 
   // 6. Items move between neighbours.
   stepTransfers(state);
+}
+
+/** Is the EMP Tower charged and able to fire? */
+export function pulseReady(state: GameState): boolean {
+  return state.effects.offline === 0 && state.machines.some((m) => m.item === 'emp_tower') && state.emp.charge >= MACHINES.get('emp_tower')!.capacity!;
+}
+
+/** Trigger the EMP Tower: for a few seconds everything hostile that comes into its radius is destroyed (see match.ts). */
+export function firePulse(state: GameState, events: GameEvent[]): void {
+  if (!pulseReady(state)) {
+    const message = !state.machines.some((m) => m.item === 'emp_tower') ? 'Build an EMP Tower first' : state.effects.offline > 0 ? 'The EMP Tower is offline' : 'The EMP Tower is still charging';
+    events.push({ type: 'error', message });
+    return;
+  }
+  state.emp.charge = 0;
+  state.emp.pulse = COMBAT.empPulseTicks;
+  events.push({ type: 'empFired', side: 0 });
 }
 
 /** Powered, working radar? */

@@ -9,16 +9,20 @@ export const COMBAT = {
   launcherRange: [0, 1000, 3000, 10_000],
   /** Joules taken from the grid to fire, per launcher tier. */
   launchCost: [0, 25_000, 50_000, 100_000],
-  /** Ticks before a launcher can fire again. */
-  reloadTicks: 100,
+  /** Ticks before a launcher can fire again, whether it fired a strike or an anti-ballistic missile. */
+  reloadTicks: 600,
+  /** Launchers per base. Every one kept for defense is one less for attack. */
+  maxLaunchers: 4,
   /** ICBM.cfg MAX_DETECTION_RANGE. */
   radarRange: 500,
   /** ICBM.cfg EMP Tower MAX_RADIUS. */
   empRadius: 150,
+  /** Ticks an EMP pulse stays up once triggered. */
+  empPulseTicks: 60,
   /** An anti-ballistic missile reaches its target in this many ticks. */
   abmFlightTicks: 40,
-  /** Chance per mille that an ABM kills its target. */
-  abmHitChance: 800,
+  /** Chance per mille that an ABM kills its target, by the target's tier. */
+  abmHitChance: [0, 800, 600, 400, 250],
   /** Fortron per tick from a powered Coercion Deriver (MFFS.cfg output = 40). */
   deriverOutput: 40,
   /** Fortron per tick the projector burns while the shield is up. */
@@ -47,14 +51,14 @@ export interface Warhead {
   power?: number;
   /** Ignores the forcefield. */
   breaching?: boolean;
-  /** Dodges anti-ballistic missiles more often (chance per mille the ABM still hits). */
+  /** Chance per mille that an ABM hits it, instead of the usual one for its tier. */
   evasive?: number;
   /** Lands on your own base (Rejuvenation). */
   self?: boolean;
   blurb: string;
 }
 
-const SPEED = [0, 20, 25, 30, 40];
+const SPEED = [0, 20, 35, 55, 70];
 
 function w(missile: string, tier: number, damage: number, extra: Partial<Warhead> & { blurb: string }): Warhead {
   return { missile, tier, damage, speed: SPEED[tier]!, ...extra };
@@ -70,6 +74,7 @@ export const WARHEADS: readonly Warhead[] = [
   w('repulsive_missile', 1, 30, { effect: 'disarm', power: 250, blurb: 'Blows tools apart: −25% durability on equipped tools.' }),
   w('attractive_missile', 1, 30, { effect: 'steal', power: 100, blurb: 'Pulls 10% of a random stack back to you.' }),
   w('homing_missile', 1, 50, { evasive: 300, blurb: 'Jinks: ABMs hit it only 30% of the time.' }),
+  { ...w('decoy_missile', 1, 0, { blurb: 'An empty shell that flies as fast as a nuke. Baits out EMP pulses and anti-ballistic missiles.' }), speed: SPEED[3]! },
   w('fragmentation_missile', 2, 120, { wreck: [2, 400], blurb: 'Wrecks up to two machines.' }),
   w('contagious_missile', 2, 40, { effect: 'sick', power: 2400, blurb: 'Plague: half click power for 2 minutes.' }),
   w('sonic_missile', 2, 100, { wreck: [1, 600], blurb: 'Shatters machines.' }),
@@ -84,7 +89,7 @@ export const WARHEADS: readonly Warhead[] = [
   w('endothermic_missile', 3, 150, { effect: 'freeze', blurb: 'Freezes every machine for 45 s.' }),
   w('anti_gravitational_missile', 3, 250, { wreck: [2, 500], blurb: 'Lifts machines off the ground.' }),
   w('ender_missile', 3, 100, { wreck: [2, 300], blurb: 'Teleports chunks of base away.' }),
-  { ...w('hypersonic_missile', 3, 150, { wreck: [1, 400], blurb: 'Too fast for most defenses.' }), speed: 100 },
+  { ...w('hypersonic_missile', 3, 150, { wreck: [1, 400], evasive: 200, blurb: 'Too fast for most defenses.' }), speed: 100 },
   w('nuclear_cluster_missile', 3, 1000, { wreck: [6, 800], effect: 'fire', power: 700, blurb: 'Several nukes at once.' }),
   w('antimatter_missile', 4, 1500, { wreck: [10, 1000], blurb: 'Ends the war.' }),
   w('red_matter_missile', 4, 1500, { wreck: [10, 1000], blurb: 'A black hole where their base was.' }),
@@ -93,6 +98,12 @@ export const WARHEADS: readonly Warhead[] = [
 export const WARHEAD_BY_MISSILE: ReadonlyMap<ItemId, Warhead> = new Map(WARHEADS.map((x) => [x.missile, x]));
 
 export const ABM = 'anti_ballistic_missile';
+
+/** Chance per mille that an anti-ballistic missile hits this one. */
+export function abmOdds(item: ItemId): number {
+  const wh = WARHEAD_BY_MISSILE.get(item);
+  return wh?.evasive ?? COMBAT.abmHitChance[wh?.tier ?? 1]!;
+}
 
 /** Can this item go in a launcher? */
 export function isLaunchable(item: ItemId): boolean {

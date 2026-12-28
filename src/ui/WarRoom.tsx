@@ -2,8 +2,9 @@ import { useState } from 'preact/hooks';
 import { dragged, dropped } from './drag';
 import { ABM, COMBAT, isLaunchable, WARHEAD_BY_MISSILE } from '../data/combat';
 import { getItem } from '../data/items';
+import { MACHINES } from '../data/machines';
 import { canAssemble } from '../core/launchers';
-import { hasRadar } from '../core/machines';
+import { hasRadar, pulseReady } from '../core/machines';
 import { visibleMissiles, type Match, type Missile } from '../core/match';
 import type { GameState, Silo } from '../core/state';
 import { Bar, Icon, Panel } from './common';
@@ -51,13 +52,15 @@ export function WarRoom({ store, state }: { store: GameStore; state: GameState }
           {incoming.map((m) => (
             <li key={m.id}>
               <span class="status bad">Incoming</span>
-              <Icon item={m.item} size={18} /> {getItem(m.item).name}
+              Unknown missile
               <span class="eta">{fmtTime(eta(m))}</span>
+              {m.dist - m.pos <= COMBAT.empRadius * 1000 && <span class="status warn">In EMP range</span>}
               {m.engaged && <span class="muted tiny">ABM in flight</span>}
             </li>
           ))}
         </ul>
       )}
+      <EmpButton store={store} state={state} />
       {outgoing.length > 0 && (
         <ul class="flights" aria-label="Your missiles in flight">
           {outgoing.map((m) => (
@@ -83,6 +86,24 @@ export function WarRoom({ store, state }: { store: GameStore; state: GameState }
   );
 }
 
+function EmpButton({ store, state }: { store: GameStore; state: GameState }) {
+  const tower = state.machines.some((m) => m.item === 'emp_tower');
+  if (!tower) return null;
+  const { charge, pulse } = state.emp;
+  const pct = Math.floor((charge / MACHINES.get('emp_tower')!.capacity!) * 100);
+  const label = pulse > 0 ? 'Pulse active' : state.effects.offline > 0 ? 'EMP offline' : pulseReady(state) ? 'Trigger EMP pulse' : `EMP charging ${pct}%`;
+  return (
+    <button
+      class="btn emp"
+      disabled={!pulseReady(state)}
+      title={`Destroys every incoming missile within ${COMBAT.empRadius} blocks for ${COMBAT.empPulseTicks / 20} s, then recharges`}
+      onClick={() => store.dispatch({ t: 'pulse' })}
+    >
+      ⚡ {label}
+    </button>
+  );
+}
+
 function BaseHp({ label, p, you = false }: { label: string; p: GameState; you?: boolean }) {
   const pct = p.base.hp / p.base.maxHp;
   return (
@@ -100,6 +121,9 @@ function BaseHp({ label, p, you = false }: { label: string; p: GameState; you?: 
           <Bar value={p.shield.fortron} max={p.shield.capacity} kind="shield" label={`${fmt(Math.floor(p.shield.fortron / COMBAT.fortronPerHp))} HP`} />
         </div>
       )}
+      {you && p.shield.capacity > 0 && p.shield.fortron === 0 && !p.machines.some((m) => m.item === 'coercion_deriver') && (
+        <span class="bad-text tiny">No fortron: build a Coercion Deriver</span>
+      )}
     </div>
   );
 }
@@ -112,7 +136,7 @@ function BattleMap({ store, match, state }: { store: GameStore; match: Match; st
   const radarW = Math.min(span, (COMBAT.radarRange / match.distance) * span);
   const empW = Math.min(span, (COMBAT.empRadius / match.distance) * span);
   const hasEmp = state.machines.some((m) => m.item === 'emp_tower');
-  const empReady = state.machines.some((m) => m.item === 'emp_tower' && m.status === 'ready');
+  const empReady = pulseReady(state);
   const me = store.me;
   const missiles = visibleMissiles(match, me);
   const rival = match.players[1 - me]!;
@@ -132,9 +156,11 @@ function BattleMap({ store, match, state }: { store: GameStore; match: Match; st
       {radar && <rect x={XL} y="4" width={radarW} height={GROUND - 4} fill="#3ad86a" opacity="0.07" />}
       {radar && <line x1={XL + radarW} y1="6" x2={XL + radarW} y2={GROUND} stroke="#3ad86a" stroke-dasharray="3 3" opacity="0.5" />}
       {hasEmp && <rect x={XL} y="4" width={empW} height={GROUND - 4} fill={empReady ? '#3ad8f0' : '#3a6a7a'} opacity={empReady ? 0.16 : 0.08} />}
+      {state.emp.pulse > 0 && <rect x={XL} y="4" width={empW} height={GROUND - 4} fill="#bff6ff" opacity="0.45" />}
+      {match.players[1 - store.me]!.emp.pulse > 0 && <rect x={XR - empW} y="4" width={empW} height={GROUND - 4} fill="#bff6ff" opacity="0.45" />}
       <rect x="0" y={GROUND} width="600" height={132 - GROUND} fill="#101827" stroke="#46536a" />
       <Base x={XL} p={state} color="#f0a020" />
-      <Base x={XR} p={rival} color="#d8402a" />
+      <Base x={XR} p={rival} color="#d8402a" enemy />
       {radar && (
         <text x={XL + radarW - 3} y="14" text-anchor="end" font-size="8" fill="#3ad86a">
           radar {COMBAT.radarRange}
@@ -190,7 +216,9 @@ function Gantry({ s }: { s: Silo }) {
   </g>;
 }
 
-function Base({ x, p, color }: { x: number; p: GameState; color: string }) {
+function Base({ x, p, color, enemy = false }: { x: number; p: GameState; color: string; enemy?: boolean }) {
+  // What the enemy has loaded stays secret.
+  const silo = enemy ? p.silos[0] && { ...p.silos[0], missile: null } : (p.silos.find((s) => s.missile) ?? p.silos[0]);
   const dir = x === XL ? 1 : -1;
   const has = (id: string) => p.machines.some(m => m.item === id);
   const stock = [...new Set(p.machines.map(m => m.item))].sort((a,b) => Number(b.includes('cube')) - Number(a.includes('cube')));
@@ -208,7 +236,7 @@ function Base({ x, p, color }: { x: number; p: GameState; color: string }) {
       </g>}
       {p.shield.capacity > 0 && <path d="M-76 0A76 76 0 0 1 76 0" fill="#54dbff" fill-opacity={p.shield.up ? .14 : 0} stroke={p.shield.up ? '#69edff' : '#677a90'} stroke-width="2" stroke-dasharray={p.shield.up ? 'none' : '4 5'}/>}
     </g>
-    {p.silos[0] && <g transform="scale(.78)"><Gantry s={p.silos.find(s => s.missile) ?? p.silos[0]}/></g>}
+    {silo && <g transform="scale(.78)"><Gantry s={silo}/></g>}
     {stock.slice(0,7).map((id,i) => <foreignObject key={id} x={dir * (i*26-57)-12} y="6" width="25" height="26"><Icon item={id} size={24}/></foreignObject>)}
     {stock.length > 7 && <text x={dir*128} y="24" fill="#ddd" text-anchor="middle">+{stock.length-7}</text>}
   </g>;
@@ -230,12 +258,15 @@ function Effects({ state }: { state: GameState }) {
 }
 
 function Launchers({ store, state, match }: { store: GameStore; state: GameState; match: Match }) {
+  const full = state.silos.length >= COMBAT.maxLaunchers;
   const ready = [1, 2, 3].filter((t) => canAssemble(state, t));
   return (
     <div class="launchers">
-      <div class="sub">Launchers</div>
+      <div class="sub">
+        Launchers {state.silos.length}/{COMBAT.maxLaunchers}
+      </div>
       {ready.map((t) => (
-        <button key={t} class="btn small primary place" onClick={() => store.dispatch({ t: 'assemble', tier: t })}>
+        <button key={t} class="btn small primary place" disabled={full} title={full ? 'Dismantle a launcher first' : undefined} onClick={() => store.dispatch({ t: 'assemble', tier: t })}>
           <Icon item={`launcher_platform_t${t}`} size={18} /> Assemble Tier {t} launcher
         </button>
       ))}
@@ -259,12 +290,11 @@ function tierNeeded(match: Match): number {
 }
 
 function fireBlocker(state: GameState, match: Match, s: Silo): string | null {
-  if (!s.missile) return 'Load a missile';
-  if (s.missile === ABM) return null;
   if (s.cooldown > 0) return `Reloading ${Math.ceil(s.cooldown / 20)}s`;
+  if (!s.missile) return 'Load a missile';
   if (state.effects.offline > 0) return 'Controls offline';
   const wh = WARHEAD_BY_MISSILE.get(s.missile);
-  if (!wh?.self && COMBAT.launcherRange[s.tier]! < match.distance) return `Out of range (${fmt(COMBAT.launcherRange[s.tier]!)})`;
+  if (s.missile !== ABM && !wh?.self && COMBAT.launcherRange[s.tier]! < match.distance) return `Out of range (${fmt(COMBAT.launcherRange[s.tier]!)})`;
   const cost = COMBAT.launchCost[s.tier]!;
   if (state.power.stored < cost) return `Needs ${fmt(cost)} J stored`;
   return null;
@@ -306,7 +336,7 @@ function SiloCard({ store, state, match, s }: { store: GameStore; state: GameSta
         <span class={`status ${reaches ? 'ok' : 'warn'}`} title={`Range ${fmt(range)} blocks; the rival is ${fmt(match.distance)} away`}>
           {reaches ? `range ${fmt(range)}` : 'too short'}
         </span>
-        <button class="x" title="Dismantle (returns parts and missile)" onClick={() => store.dispatch({ t: 'dismantle', uid: s.uid })}>
+        <button class="x" disabled={s.cooldown > 0} title={s.cooldown > 0 ? 'Reloading: can’t be dismantled yet' : 'Dismantle (returns parts and missile)'} onClick={() => store.dispatch({ t: 'dismantle', uid: s.uid })}>
           ✕
         </button>
       </header>
@@ -335,7 +365,8 @@ function SiloCard({ store, state, match, s }: { store: GameStore; state: GameSta
           )}
           {isAbm && (
             <span class="tiny">
-              Defensive: fires by itself at incoming missiles your radar sees.
+              Defensive: fires by itself at incoming missiles your radar sees, for {fmt(COMBAT.launchCost[s.tier]!)} J a shot.
+              {blocker && <b class="bad-text"> {blocker}</b>}
               {!hasRadar(state) && <span class="bad-text"> No working radar!</span>}
             </span>
           )}

@@ -4,6 +4,7 @@
 // like yours. A real AI that gathers and crafts replaces it later.
 import { ABM, COMBAT, WARHEAD_BY_MISSILE, tierForRange } from '../data/combat';
 import { add } from './inventory';
+import { pulseReady } from './machines';
 import { launcherParts } from './launchers';
 import type { Match } from './match';
 import { matchApply } from './match';
@@ -156,11 +157,16 @@ export function stepRival(match: Match, r: RivalState): void {
     }
   }
 
+  // EMP pulse: at the first missile on its radar that gets within reach before
+  // the next look. Like a player it can't tell what's coming, so decoys work.
+  const close = match.missiles.some((m) => m.to === SIDE && m.from !== SIDE && m.seen && m.dist - m.pos - m.speed * 20 <= COMBAT.empRadius * 1000);
+  if (close && pulseReady(p)) act({ t: 'pulse' });
+
   // Strike launcher: upgrade as the timetable allows.
   if (t >= plan.launcher) {
     const tier = t >= plan.t3 ? 3 : t >= plan.t2 ? 2 : 1;
     const silo = p.silos.find((s) => s.uid === r.strikeSilo);
-    if (!silo || silo.tier < tier) {
+    if (!silo || (silo.tier < tier && silo.cooldown === 0)) {
       if (silo) act({ t: 'dismantle', uid: silo.uid });
       for (const part of launcherParts(tier)) add(p, part, 1);
       act({ t: 'assemble', tier });

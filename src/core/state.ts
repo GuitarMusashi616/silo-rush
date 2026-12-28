@@ -103,8 +103,8 @@ export interface MachineInstance {
   speed: number;
   energy: number;
   /** Status for the UI. */
-  status: 'idle' | 'running' | 'no-power' | 'no-fuel' | 'no-infuse' | 'no-input' | 'charging' | 'ready' | 'offline' | 'blocked' | 'standby';
-  /** Defenses: EMP Tower charge in joules. */
+  status: 'idle' | 'running' | 'no-power' | 'no-fuel' | 'no-infuse' | 'no-input' | 'charging' | 'ready' | 'offline' | 'blocked' | 'standby' | 'spare' | 'no-fortron';
+  /** EMP Tower: the base's shared charge in joules (see GameState.emp). */
   charge: number;
   /** Output produced in total (for the card). */
   made: number;
@@ -163,6 +163,8 @@ export interface GameState {
   effects: { sick: number; offline: number; offlineCause: string };
   /** Forcefield: fortron stored, capacity, and whether it's projected. */
   shield: { fortron: number; capacity: number; up: boolean };
+  /** All EMP Towers share one charge (J). `pulse`: ticks left on a triggered pulse. */
+  emp: { charge: number; pulse: number };
   combat: { fired: number; hits: number; intercepted: number; damageDealt: number };
   /** The last stack thrown away, so it can be undone for a short while. */
   lastTrash?: { item: ItemId; n: number; tick: number } | null;
@@ -202,6 +204,7 @@ export function createState(seed: number): GameState {
     silos: [],
     effects: { sick: 0, offline: 0, offlineCause: '' },
     shield: { fortron: 0, capacity: 0, up: false },
+    emp: { charge: 0, pulse: 0 },
     combat: { fired: 0, hits: 0, intercepted: 0, damageDealt: 0 },
   };
 }
@@ -213,6 +216,7 @@ export function newPlayer(): Player {
 /** Fill in fields added since a save was written, so old saves keep working. */
 export function upgradeState(s: GameState): GameState {
   s.armor ??= {};
+  s.emp ??= { charge: 0, pulse: 0 };
   s.player ??= newPlayer();
   s.enchStash ??= {};
   s.enchantSeed ??= (s.seed * 2654435761) >>> 0;

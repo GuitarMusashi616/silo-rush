@@ -1,6 +1,6 @@
 // What the recipe book's ⓘ panel says about an item: stats worked out from the
 // game data, plus a short plain-language note for mod items that need one.
-import { COMBAT, WARHEAD_BY_MISSILE, ABM } from '../data/combat';
+import { abmOdds, COMBAT, WARHEAD_BY_MISSILE, ABM } from '../data/combat';
 import { getItem } from '../data/items';
 import { MACHINES } from '../data/machines';
 import { SURVIVAL } from '../data/survival';
@@ -64,11 +64,11 @@ const ABOUT: Record<string, string> = {
   atomic_disassembler: 'Mekanism’s power tool: a pickaxe, axe and shovel in one, fast at everything. It runs on power and recharges from your energy cubes instead of breaking.',
   free_runners: 'Powered boots. They give armor while charged and recharge from your energy cubes.',
   electric_bow: 'A powered bow: you hunt from range, so mobs land half as many hits. Recharges from your energy cubes.',
-  radar_station: 'Spots incoming missiles in time for anti-ballistic missiles and EMP Towers to react.',
-  emp_tower: 'Charges up, then knocks incoming missiles out of the sky with an EMP pulse.',
-  coercion_deriver: 'MFFS: turns grid power into fortron for forcefields.',
-  fortron_capacitor: 'MFFS: stores fortron so the shield lasts longer.',
-  forcefield_projector: 'MFFS: projects a shield that soaks up missile damage while it has fortron. Breaching missiles go straight through.',
+  radar_station: 'Spots incoming missiles, though not what kind they are. Anti-ballistic missiles need it, and it tells you when to trigger the EMP Tower.',
+  emp_tower: `Charges for a minute; then you trigger its pulse from the War Room. For ${COMBAT.empPulseTicks / 20} s it destroys every missile within ${COMBAT.empRadius} blocks. Towers share one charge, so extra ones are only spares.`,
+  coercion_deriver: 'MFFS: turns grid power into fortron. A forcefield stays empty without one. Extra ones are spares.',
+  fortron_capacitor: 'MFFS: stores fortron so the shield lasts longer. Extra ones are spares.',
+  forcefield_projector: 'MFFS: projects a shield that soaks up missile damage while it has fortron, which a Coercion Deriver makes. Breaching missiles go straight through.',
   focus_matrix: 'MFFS part that shapes the forcefield.',
   anti_ballistic_missile: 'Shoots down an incoming missile. Needs a radar to see it coming.',
   compass: 'Keep one in storage: new biomes turn up twice as often while you gather.',
@@ -112,12 +112,13 @@ export function itemInfo(id: string): ItemInfo {
       rows.push({ label: 'Effect', value: v, tone: 'warn' });
     }
     if (warhead.breaching) rows.push({ label: 'Forcefield', value: 'Goes straight through shields', tone: 'bad' });
-    if (warhead.evasive) rows.push({ label: 'Evasive', value: `ABMs hit it only ${warhead.evasive / 10}% of the time` });
+    if (!warhead.self) rows.push({ label: 'ABMs hit it', value: `${abmOdds(id) / 10}% of the time` });
     if (warhead.self) rows.push({ label: 'Target', value: 'Your own base' });
     return { about: about ? `${about} ${about === warhead.blurb ? '' : warhead.blurb}`.trim() : warhead.blurb, rows };
   }
   if (id === ABM) {
-    rows.push({ label: 'Hit chance', value: `${COMBAT.abmHitChance / 10}%` });
+    rows.push({ label: 'Hit chance', value: `${COMBAT.abmHitChance.slice(1).map((c, i) => `T${i + 1} ${c / 10}%`).join(' · ')}` });
+    rows.push({ label: 'Launch', value: `${fmt(COMBAT.launchCost[1]!)} J from a Tier 1 launcher, then ${COMBAT.reloadTicks / 20} s to reload` });
     rows.push({ label: 'Needs', value: 'A Radar Station to see missiles, and a launcher to fire from' });
   }
 

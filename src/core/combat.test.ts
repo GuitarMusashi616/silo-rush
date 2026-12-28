@@ -72,6 +72,22 @@ describe('launchers', () => {
     expect(m.players[0]!.power.stored).toBe(1_000_000 - COMBAT.launchCost[1]!);
   });
 
+  it('a base holds four, and one that is reloading cannot be dismantled', () => {
+    const m = quietMatch();
+    power(m, 0);
+    const p = m.players[0]!;
+    for (let i = 0; i < 3; i++) launcher(m, 0);
+    launch(m, 0, 'condensed_missile');
+    launcher(m, 0);
+    expect(p.silos).toHaveLength(4);
+    const fired = p.silos[3]!.uid;
+    expect(matchApply(m, 0, { t: 'dismantle', uid: fired })[0]).toMatchObject({ type: 'error' });
+    expect(p.silos).toHaveLength(4);
+    run(m, COMBAT.reloadTicks);
+    matchApply(m, 0, { t: 'dismantle', uid: fired });
+    expect(p.silos).toHaveLength(3);
+  });
+
   it('a condensed missile lands after its flight time and does 60 damage', () => {
     const m = quietMatch();
     power(m, 0);
@@ -117,20 +133,117 @@ describe('defenses', () => {
     expect(m.players[1]!.base.hp).toBe(940);
   });
 
-  it('a charged EMP Tower destroys missiles inside 150 blocks', () => {
+  it('an EMP Tower does nothing until triggered, then destroys what is inside 150 blocks', () => {
+    const setup = () => {
+      const m = quietMatch();
+      power(m, 0);
+      power(m, 1);
+      const def = m.players[1]!;
+      give(def, 'emp_tower');
+      matchApply(m, 1, { t: 'place', item: 'emp_tower' });
+      def.emp.charge = 1_200_000;
+      launch(m, 0, 'condensed_missile');
+      return { m, def };
+    };
+    const idle = setup();
+    run(idle.m, 900);
+    expect(idle.def.base.hp).toBe(940);
+
+    const { m, def } = setup();
+    run(m, 660); // 660 blocks: 140 to go
+    expect(matchApply(m, 1, { t: 'pulse' })[0]).toMatchObject({ type: 'empFired', side: 1 });
+    expect(run(m, 1).find((e) => e.type === 'intercepted')).toMatchObject({ by: 'emp', side: 1 });
+    expect(def.base.hp).toBe(1000);
+    expect(matchApply(m, 1, { t: 'pulse' })[0]).toMatchObject({ type: 'error' });
+  });
+
+  it('a pulse triggered too early runs out before the missile arrives', () => {
+    const m = quietMatch();
+    power(m, 0);
+    power(m, 1);
+    give(m.players[1]!, 'emp_tower');
+    matchApply(m, 1, { t: 'place', item: 'emp_tower' });
+    m.players[1]!.emp.charge = 1_200_000;
+    launch(m, 0, 'condensed_missile');
+    run(m, 500);
+    matchApply(m, 1, { t: 'pulse' });
+    run(m, 400);
+    expect(m.players[1]!.base.hp).toBe(940);
+  });
+
+  it('several EMP Towers share one charge, which takes a minute', () => {
+    const m = quietMatch();
+    power(m, 1, 2_000_000);
+    const def = m.players[1]!;
+    give(def, 'emp_tower', 3);
+    for (let i = 0; i < 3; i++) matchApply(m, 1, { t: 'place', item: 'emp_tower' });
+    run(m, 1199);
+    expect(matchApply(m, 1, { t: 'pulse' })[0]).toMatchObject({ type: 'error' });
+    run(m, 1);
+    expect(matchApply(m, 1, { t: 'pulse' })[0]).toMatchObject({ type: 'empFired' });
+    run(m, 1);
+    expect(matchApply(m, 1, { t: 'pulse' })[0]).toMatchObject({ type: 'error' });
+  });
+
+  it('an ABM uses launch power and the same reload as a strike', () => {
     const m = quietMatch();
     power(m, 0);
     power(m, 1);
     const def = m.players[1]!;
-    give(def, 'emp_tower');
-    matchApply(m, 1, { t: 'place', item: 'emp_tower' });
-    def.machines.find((x) => x.item === 'emp_tower')!.charge = 400_000;
+    give(def, 'radar_station');
+    matchApply(m, 1, { t: 'place', item: 'radar_station' });
+    const uid = launcher(m, 1);
+    give(def, 'anti_ballistic_missile');
+    matchApply(m, 1, { t: 'arm', uid, item: 'anti_ballistic_missile' });
     launch(m, 0, 'condensed_missile');
-    const ev = run(m, 900);
-    const hit = ev.find((e) => e.type === 'intercepted');
-    expect(hit).toMatchObject({ by: 'emp', side: 1 });
-    expect(def.base.hp).toBe(1000);
-    expect(def.machines.find((x) => x.item === 'emp_tower')!.charge).toBeLessThan(400_000);
+    run(m, 200);
+    def.power.stored = 1000; // too little to launch
+    run(m, 200);
+    expect(def.silos[0]!.missile).toBe('anti_ballistic_missile');
+    def.power.stored = 500_000;
+    run(m, 1);
+    expect(def.silos[0]!.missile).toBeNull();
+    expect(def.silos[0]!.cooldown).toBe(COMBAT.reloadTicks);
+    expect(def.power.stored).toBe(500_000 - 100 - COMBAT.launchCost[1]!);
+  });
+
+  it('nothing tells the target what is coming until it lands', () => {
+    const m = quietMatch();
+    power(m, 0);
+    power(m, 1);
+    const def = m.players[1]!;
+    give(def, 'radar_station');
+    matchApply(m, 1, { t: 'place', item: 'radar_station' });
+    launch(m, 0, 'shrapnel_missile');
+    const ev = run(m, 799);
+    expect(ev.find((e) => e.type === 'detected')).not.toHaveProperty('item');
+    const texts = () => m.log.filter((l) => l.side === 1).map((l) => l.text).join('\n');
+    expect(texts()).toMatch(/unknown missile/);
+    expect(texts()).not.toMatch(/Shrapnel/);
+    run(m, 1);
+    expect(texts()).toMatch(/Hit by Shrapnel Missile/);
+  });
+
+  it('a projector without a deriver says so, and extra parts are spares', () => {
+    const m = quietMatch();
+    power(m, 1);
+    const def = m.players[1]!;
+    const place = (item: string) => {
+      give(def, item);
+      matchApply(m, 1, { t: 'place', item });
+    };
+    place('forcefield_projector');
+    run(m, 1);
+    expect(def.machines.find((x) => x.item === 'forcefield_projector')!.status).toBe('no-fortron');
+    place('forcefield_projector');
+    place('fortron_capacitor');
+    place('fortron_capacitor');
+    place('coercion_deriver');
+    place('coercion_deriver');
+    run(m, 10);
+    expect(def.shield.capacity).toBe(150_000);
+    expect(def.shield.up).toBe(true);
+    expect(def.machines.filter((x) => x.status === 'spare')).toHaveLength(3);
   });
 
   it('the forcefield absorbs damage with fortron; breaching goes through', () => {
@@ -172,7 +285,7 @@ describe('warhead effects', () => {
     const uid = def.machines.find((x) => x.item === 'enrichment_chamber')!.uid;
     matchApply(m, 1, { t: 'load', uid, item: 'iron_ore', n: 10 });
     launch(m, 0, 'emp_missile', 2);
-    run(m, 800 * 20 / 30 + 2); // tier 3: 30 blocks/s
+    run(m, Math.ceil((800 * 20) / 55) + 2); // tier 3: 55 blocks/s
     expect(def.power.stored).toBe(0);
     expect(def.effects.offline).toBeGreaterThan(COMBAT.empOfflineTicks - 10);
     expect(def.machines.find((x) => x.uid === uid)!.status).toBe('offline');

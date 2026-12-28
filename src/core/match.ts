@@ -1,7 +1,7 @@
 // A match: two bases, the missiles flying between them, and the defenses
 // that try to stop them. Like the rest of the core it is deterministic: the
 // same seed and the same action log always give the same war.
-import { ABM, COMBAT, WARHEAD_BY_MISSILE } from '../data/combat';
+import { ABM, abmOdds, COMBAT, WARHEAD_BY_MISSILE } from '../data/combat';
 import { getItem } from '../data/items';
 import type { GameEvent } from './events';
 import { applyAction, step, type Action } from './game';
@@ -108,7 +108,12 @@ export function matchApply(match: Match, side: number, action: Action): GameEven
     return events;
   }
   const events = applyAction(p, action);
-  for (const e of events) if ('side' in e) e.side = side;
+  for (const e of events) {
+    if ('side' in e) e.side = side;
+    if (e.type !== 'empFired') continue;
+    log(match, side, '⚡ EMP pulse triggered');
+    log(match, 1 - side, '⚡ The enemy triggered an EMP pulse: their tower has to recharge');
+  }
   return events;
 }
 
@@ -158,7 +163,6 @@ export function matchStep(match: Match, viewer = 0): GameEvent[] {
   if (match.rival) stepRival(match, match.rival);
 
   for (const m of [...match.missiles]) {
-    if (!match.missiles.includes(m)) continue; // destroyed by an EMP this tick
     m.pos = Math.min(m.dist, m.pos + m.speed);
     const remaining = m.dist - m.pos;
     const def = match.players[m.to]!;
@@ -166,11 +170,11 @@ export function matchStep(match: Match, viewer = 0): GameEvent[] {
       if (!m.seen && remaining <= COMBAT.radarRange * 1000 && hasRadar(def)) {
         m.seen = true;
         const eta = Math.ceil(remaining / m.speed);
-        out.push({ type: 'detected', side: m.to, missile: m.id, item: m.item, eta });
-        log(match, m.to, `📡 Radar: ${name(m.item)} incoming, ${secs(eta)} out`, 'bad');
+        out.push({ type: 'detected', side: m.to, missile: m.id, eta });
+        log(match, m.to, `📡 Radar: unknown missile incoming, ${secs(eta)} out`, 'bad');
       }
       if (m.seen && !m.engaged) fireAbm(match, m, out);
-      if (remaining <= COMBAT.empRadius * 1000 && empTower(match, m.to, out)) continue;
+      if (pulseKills(match, m, out)) continue;
     }
     if (m.pos >= m.dist) impact(match, m, out);
   }
@@ -181,8 +185,7 @@ export function matchStep(match: Match, viewer = 0): GameEvent[] {
     const target = match.missiles.find((x) => x.id === icp.target);
     if (!target) continue;
     const def = match.players[icp.side]!;
-    const odds = WARHEAD_BY_MISSILE.get(target.item)?.evasive ?? COMBAT.abmHitChance;
-    if (chance(def, odds)) {
+    if (chance(def, abmOdds(target.item))) {
       match.missiles.splice(match.missiles.indexOf(target), 1);
       def.combat.intercepted++;
       out.push({ type: 'intercepted', side: icp.side, missile: target.id, item: target.item, by: 'abm' });
@@ -190,11 +193,12 @@ export function matchStep(match: Match, viewer = 0): GameEvent[] {
       log(match, target.from, `Your ${name(target.item)} was shot down`, 'bad');
     } else {
       target.engaged = false;
-      out.push({ type: 'abmMissed', side: icp.side, missile: target.id, item: target.item });
-      log(match, icp.side, `ABM missed the ${name(target.item)}!`, 'bad');
+      out.push({ type: 'abmMissed', side: icp.side, missile: target.id });
+      log(match, icp.side, 'ABM missed its target!', 'bad');
     }
   }
 
+  for (const p of match.players) if (p.emp.pulse > 0) p.emp.pulse--;
   match.tick++;
   return out;
 }
@@ -202,32 +206,26 @@ export function matchStep(match: Match, viewer = 0): GameEvent[] {
 function fireAbm(match: Match, m: Missile, out: GameEvent[]): void {
   const def = match.players[m.to]!;
   if (def.effects.offline > 0) return;
-  const silo = def.silos.find((s) => s.missile === ABM && s.cooldown === 0);
+  const silo = def.silos.find((s) => s.missile === ABM && s.cooldown === 0 && def.power.stored >= COMBAT.launchCost[s.tier]!);
   if (!silo) return;
+  def.power.stored -= COMBAT.launchCost[silo.tier]!;
   silo.missile = null;
   silo.cooldown = COMBAT.reloadTicks;
   m.engaged = true;
   match.interceptors.push({ id: match.nextId++, side: m.to, target: m.id, eta: COMBAT.abmFlightTicks });
-  out.push({ type: 'abmFired', side: m.to, missile: m.id, item: m.item });
-  log(match, m.to, `Anti-ballistic missile away at the ${name(m.item)}`);
+  out.push({ type: 'abmFired', side: m.to, missile: m.id });
+  log(match, m.to, 'Anti-ballistic missile away');
 }
 
-/** A charged EMP Tower wipes out every hostile missile inside its radius. */
-function empTower(match: Match, side: number, out: GameEvent[]): boolean {
-  const def = match.players[side]!;
-  if (def.effects.offline > 0) return false;
-  const tower = def.machines.find((x) => x.item === 'emp_tower' && x.status === 'ready');
-  if (!tower) return false;
-  tower.charge = 0;
-  tower.status = 'charging';
-  const hit = match.missiles.filter((x) => x.to === side && x.from !== side && x.dist - x.pos <= COMBAT.empRadius * 1000);
-  for (const x of hit) {
-    match.missiles.splice(match.missiles.indexOf(x), 1);
-    def.combat.intercepted++;
-    out.push({ type: 'intercepted', side, missile: x.id, item: x.item, by: 'emp' });
-    log(match, x.from, `Your ${name(x.item)} was fried by an EMP Tower`, 'bad');
-  }
-  log(match, side, `⚡ EMP Tower fired: ${hit.length} missile${hit.length === 1 ? '' : 's'} destroyed`, 'good');
+/** While an EMP pulse is up, a hostile missile inside the radius is destroyed. */
+function pulseKills(match: Match, m: Missile, out: GameEvent[]): boolean {
+  const def = match.players[m.to]!;
+  if (def.emp.pulse <= 0 || m.dist - m.pos > COMBAT.empRadius * 1000) return false;
+  match.missiles.splice(match.missiles.indexOf(m), 1);
+  def.combat.intercepted++;
+  out.push({ type: 'intercepted', side: m.to, missile: m.id, item: m.item, by: 'emp' });
+  log(match, m.to, `⚡ EMP pulse destroyed ${name(m.item)}`, 'good');
+  log(match, m.from, `Your ${name(m.item)} was fried by an EMP pulse`, 'bad');
   return true;
 }
 
@@ -276,6 +274,12 @@ function impact(match: Match, m: Missile, out: GameEvent[]): void {
   atk.combat.damageDealt += damage;
   out.push({ type: 'impact', side: m.to, missile: m.id, item: m.item, damage, absorbed, wrecked, effect: wh.effect ?? null });
 
+  if (m.item === 'decoy_missile') {
+    log(match, m.to, 'The missile was a decoy', 'good');
+    log(match, m.from, 'Your Decoy Missile came down unharmed');
+    return;
+  }
+
   const parts = blocked ? [`the forcefield absorbed all ${absorbed}`] : [`−${damage} HP`];
   if (absorbed && !blocked) parts.push(`shield took ${absorbed}`);
   if (wrecked.length) parts.push(`wrecked ${wrecked.map(name).join(', ')}`);
@@ -309,7 +313,8 @@ function applyEffect(match: Match, def: GameState, atk: GameState, effect: strin
     case 'emp':
       def.power.stored = 0;
       def.shield.fortron = 0;
-      for (const x of def.machines) x.charge = 0;
+      def.emp.charge = 0;
+      def.emp.pulse = 0;
       def.effects.offline = Math.max(def.effects.offline, COMBAT.empOfflineTicks);
       def.effects.offlineCause = 'EMP';
       return `power drained, electronics offline ${secs(COMBAT.empOfflineTicks)}`;

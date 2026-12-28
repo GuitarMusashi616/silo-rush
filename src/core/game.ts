@@ -8,7 +8,7 @@ import { ITEMS } from '../data/items';
 import { anvilBook, anvilMerge, anvilRepair, eat, enchant, grind, moveShelf, setFood, stepSurvival, takeOffArmor, wearArmor, type EnchantTarget } from './survival';
 import { trash, undoTrash } from './inventory';
 import { armSilo, assembleLauncher, disarmSilo, dismantleLauncher } from './launchers';
-import { installUpgrade, loadMachine, moveMachine, pickUpMachine, placeMachine, refreshUnlocks, setFeed, setSide, stepMachines, unloadMachine, type Port } from './machines';
+import { firePulse, installUpgrade, loadMachine, moveMachine, pickUpMachine, placeMachine, refreshUnlocks, setFeed, setSide, stepMachines, unloadMachine, type Port } from './machines';
 import type { GameState, PortId, Side } from './state';
 import type { ArmorSlot, ContextId, ItemId, ToolKind } from './types';
 
@@ -44,6 +44,8 @@ export type Action =
   | { t: 'dismantle'; uid: number }
   | { t: 'arm'; uid: number; item: ItemId }
   | { t: 'disarm'; uid: number }
+  /** Trigger the EMP Tower. */
+  | { t: 'pulse' }
   /** Needs a match (two bases): handled by matchApply(). */
   | { t: 'fire'; uid: number };
 
@@ -129,13 +131,16 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
       assembleLauncher(state, a.tier, events);
       break;
     case 'dismantle':
-      dismantleLauncher(state, a.uid);
+      dismantleLauncher(state, a.uid, events);
       break;
     case 'arm':
       armSilo(state, a.uid, a.item, events);
       break;
     case 'disarm':
       disarmSilo(state, a.uid, events);
+      break;
+    case 'pulse':
+      firePulse(state, events);
       break;
     case 'fire':
       events.push({ type: 'error', message: 'Launching needs a match' });

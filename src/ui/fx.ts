@@ -282,22 +282,29 @@ function handle(events: GameEvent[], me: number): void {
         }
         break;
       case 'detected':
-        if (e.side === me) toast(`📡 ${getItem(e.item).name} incoming: ${Math.ceil(e.eta / 20)}s`, 'bad');
+        if (e.side === me) toast(`📡 Unknown missile incoming: ${Math.ceil(e.eta / 20)}s`, 'bad');
         break;
       case 'intercepted':
         toast(
           e.side === me
-            ? `🎯 ${e.by === 'emp' ? 'EMP Tower' : 'ABM'} destroyed an incoming ${getItem(e.item).name}`
+            ? `🎯 ${e.by === 'emp' ? 'EMP pulse' : 'ABM'} destroyed an incoming ${getItem(e.item).name}`
             : `Your ${getItem(e.item).name} was shot down`,
           e.side === me ? 'good' : 'bad',
         );
         break;
       case 'abmMissed':
-        if (e.side === me) toast(`ABM missed the ${getItem(e.item).name}!`, 'bad');
+        if (e.side === me) toast('ABM missed its target!', 'bad');
+        break;
+      case 'empFired':
+        if (e.side === me) toast('⚡ EMP pulse!', 'good');
         break;
       case 'impact': {
         if (e.effect === 'heal') {
           toast(`💚 Base repaired +${-e.damage || 0} HP`, 'good');
+          break;
+        }
+        if (e.item === 'decoy_missile') {
+          toast(e.side === me ? 'The missile was a decoy' : 'Your Decoy Missile came down', 'good');
           break;
         }
         const bits = [`−${e.damage} HP`];

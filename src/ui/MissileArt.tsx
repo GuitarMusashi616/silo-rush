@@ -57,13 +57,13 @@ const TRAIL: Record<Style, string> = {
   shrapnel: '#d8a05a',
 };
 
-/** Where a missile is along its arc at fraction f, with a homing missile's weave. */
+/** Where a missile is along its arc at fraction f, with your own homing missile's weave. */
 /** The map always shows your own base on the left. */
 export function pathXY(m: Missile, mine: boolean, f: number): { x: number; y: number } {
   if (m.from === m.to) return { x: mine ? XL : XR, y: GROUND - 10 - 34 * Math.sin(Math.PI * f) };
   const x = mine ? XL + f * (XR - XL) : XR - f * (XR - XL);
   let y = GROUND - 6 - 25 * (1 - f) - 80 * Math.sin(Math.PI * f);
-  if (styleOf(m.item) === 'homing') y += 4 * Math.sin(f * 40);
+  if (mine && styleOf(m.item) === 'homing') y += 4 * Math.sin(f * 40);
   return { x, y };
 }
 
@@ -76,9 +76,10 @@ function heading(m: Missile, mine: boolean, f: number): number {
 export function MissileSprite({ m, mine, now }: { m: Missile; mine: boolean; now: number }) {
   const f = Math.min(1, m.pos / m.dist);
   const { x, y } = pathXY(m, mine, f);
-  const style = styleOf(m.item);
+  // An enemy missile is a mystery until it lands: they all look alike.
+  const style = mine ? styleOf(m.item) : 'plain';
   const def = getItem(m.item);
-  const body = def.accent ?? def.color;
+  const body = mine ? (def.accent ?? def.color) : '#d8402a';
   const trail = TRAIL[style];
   const angle = heading(m, mine, f);
   // Smoke: points back along the path, fading out.

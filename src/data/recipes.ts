@@ -220,30 +220,32 @@ shaped('emp_tower', 1, ['?W?', '@!@', '?#?'], { '?': 'steel_plate', W: 'copper_w
 shaped('emp_tower', 1, ['?W?', '@!@', '?#?'], { '?': 'steel_plate', W: 'copper_wire', '@': 'emp_explosive', '!': 'elite_circuit', '#': 'motor' }, 'icbm');
 
 // ── ICBM explosives (tier 1 → 4) ────────────────────────────────────────────
+// Shapes are ICBM's, but several recipes make more than one: at one each, the
+// nested ones cost far more than their damage is worth (a nuke took 27 condensed).
 const X = (id: string): ItemId => `${id}_explosive`;
 shaped(X('condensed'), 1, ['@?@', '?@?', '@?@'], { '@': 'tnt', '?': 'redstone' }, 'icbm');
 shaped(X('repulsive'), 1, ['Y', 'Y', 'Y'], { Y: X('condensed') }, 'icbm');
 shaped(X('attractive'), 1, ['YY'], { Y: X('condensed') }, 'icbm');
-shaped(X('shrapnel'), 1, ['???', '?@?', '???'], { '@': X('repulsive'), '?': 'arrow' }, 'icbm');
-shaped(X('anvil'), 1, ['SSS', 'SAS', 'SSS'], { A: 'anvil', S: X('shrapnel') }, 'icbm');
-shaped(X('incendiary'), 1, ['@@@', '@?@', '@!@'], { '@': 'sulfur', '?': X('repulsive'), '!': 'lava_bucket' }, 'icbm', { returns: [BUCKET] });
-shaped(X('debilitation'), 1, ['SSS', 'WRW', 'SSS'], { S: 'sulfur', W: 'water_bucket', R: X('repulsive') }, 'icbm', {
+shaped(X('shrapnel'), 2, ['???', '?@?', '???'], { '@': X('repulsive'), '?': 'arrow' }, 'icbm');
+shaped(X('anvil'), 8, ['SSS', 'SAS', 'SSS'], { A: 'anvil', S: X('shrapnel') }, 'icbm');
+shaped(X('incendiary'), 2, ['@@@', '@?@', '@!@'], { '@': 'sulfur', '?': X('repulsive'), '!': 'lava_bucket' }, 'icbm', { returns: [BUCKET] });
+shaped(X('debilitation'), 2, ['SSS', 'WRW', 'SSS'], { S: 'sulfur', W: 'water_bucket', R: X('repulsive') }, 'icbm', {
   returns: [{ item: 'bucket', n: 2 }],
 });
-shaped(X('chemical'), 1, ['@@@', '@?@', '@@@'], { '@': 'poison_powder', '?': X('debilitation') }, 'icbm');
-shaped(X('contagious'), 1, [' @ ', '@?@', ' @ '], { '?': 'rotten_flesh', '@': X('chemical') }, 'icbm');
-shaped(X('fragmentation'), 1, [' @ ', '@?@', ' @ '], { '?': X('incendiary'), '@': X('shrapnel') }, 'icbm');
+shaped(X('chemical'), 2, ['@@@', '@?@', '@@@'], { '@': 'poison_powder', '?': X('debilitation') }, 'icbm');
+shaped(X('contagious'), 4, [' @ ', '@?@', ' @ '], { '?': 'rotten_flesh', '@': X('chemical') }, 'icbm');
+shaped(X('fragmentation'), 3, [' @ ', '@?@', ' @ '], { '?': X('incendiary'), '@': X('shrapnel') }, 'icbm');
 shaped(X('sonic'), 1, ['@?@', '?R?', '@?@'], { R: X('repulsive'), '?': 'note_block', '@': 'bronze_ingot' }, 'icbm');
-shaped(X('hypersonic'), 1, [' S ', 'S S', ' S '], { S: X('sonic') }, 'icbm');
+shaped(X('hypersonic'), 2, [' S ', 'S S', ' S '], { S: X('sonic') }, 'icbm');
 shaped(X('breaching'), 1, ['GCG', 'GCG', 'GCG'], { C: X('condensed'), G: 'gunpowder' }, 'icbm');
 shaped(X('rejuvenation'), 1, ['ICI', 'CDC', 'ICI'], { D: 'diamond_block', C: 'clock', I: 'iron_block' }, 'icbm');
-shaped(X('thermobaric'), 1, ['CIC', 'IRI', 'CIC'], { R: X('repulsive'), C: X('chemical'), I: X('incendiary') }, 'icbm');
-shaped(X('s_mine'), 1, ['S', 'L', 'R'], { S: X('fragmentation'), L: X('attractive'), R: X('repulsive') }, 'icbm');
+shaped(X('thermobaric'), 3, ['CIC', 'IRI', 'CIC'], { R: X('repulsive'), C: X('chemical'), I: X('incendiary') }, 'icbm');
+shaped(X('s_mine'), 2, ['S', 'L', 'R'], { S: X('fragmentation'), L: X('attractive'), R: X('repulsive') }, 'icbm');
 shaped(X('nuclear'), 1, ['UUU', 'UEU', 'UUU'], { E: X('thermobaric'), U: 'uranium_ingot' }, 'icbm');
 shaped(X('nuclear'), 1, ['EEE', 'EEE', 'EEE'], { E: X('thermobaric') }, 'icbm');
 shaped(X('emp'), 1, ['RBR', 'BTB', 'RBR'], { T: X('repulsive'), R: 'redstone_block', B: 'energy_tablet' }, 'icbm');
 shaped(X('emp'), 1, ['RBR', 'BTB', 'RBR'], { T: X('repulsive'), R: 'redstone_block', B: 'emerald' }, 'icbm');
-shaped(X('exothermic'), 1, ['!!!', '!@!', '!!!'], { '@': 'glass', '!': X('incendiary') }, 'icbm');
+shaped(X('exothermic'), 4, ['!!!', '!@!', '!!!'], { '@': 'glass', '!': X('incendiary') }, 'icbm');
 shaped(X('endothermic'), 1, ['?!?', '!@!', '?!?'], { '@': X('attractive'), '?': 'ice', '!': 'snow_block' }, 'icbm');
 shaped(X('anti_gravitational'), 1, ['EEE', 'ETE', 'EEE'], { T: X('repulsive'), E: 'eye_of_ender' }, 'icbm');
 shaped(X('ender'), 1, ['SPS', 'PTP', 'SPS'], { P: 'eye_of_ender', S: 'end_stone', T: X('attractive') }, 'icbm');
@@ -260,6 +262,7 @@ for (const [id] of EXPLOSIVES) {
   shapeless(`${id}_missile`, 1, ['missile_module', X(id)], 'icbm');
 }
 shaped('homing_missile', 1, [' B ', ' C ', 'BMB'], { M: 'missile_module', C: 'basic_circuit', B: 'bronze_ingot' }, 'icbm');
+shapeless('decoy_missile', 1, ['missile_module', 'paper'], 'game', { note: 'Not in ICBM: a shell with nothing in it.' });
 shaped('anti_ballistic_missile', 1, ['!', '?', '@'], { '!': 'basic_circuit', '?': X('condensed'), '@': 'missile_module' }, 'icbm');
 shaped('cluster_missile', 1, [' ! ', ' ? ', '!@!'], { '@': 'missile_module', '?': X('fragmentation'), '!': 'condensed_missile' }, 'icbm');
 shaped('nuclear_cluster_missile', 1, [' N ', 'NCN'], { C: 'cluster_missile', N: X('nuclear') }, 'icbm');

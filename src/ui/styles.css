@@ -1161,6 +1161,17 @@ h3 {
 .btn.fire:hover:not(:disabled) {
   background: #6a2216;
 }
+.btn.emp {
+  margin-top: 6px;
+  width: 100%;
+  background: #0e3440;
+  border-color: #3ad8f0;
+  color: #bff6ff;
+  font-weight: 700;
+}
+.btn.emp:hover:not(:disabled) {
+  background: #14505f;
+}
 .war-log {
   list-style: none;
   margin: 8px 0 0;
