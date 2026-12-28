@@ -35,6 +35,7 @@ export type GameEvent =
   | { type: 'ground'; item: ItemId }
   // Combat. `side` is the player index the event is about (the store's `me` is the local player).
   | { type: 'assembled'; side: number; uid: number; tier: number }
+  | { type: 'launcherUpgraded'; uid: number; tier: number }
   | { type: 'armed'; side: number; uid: number; item: ItemId }
   | { type: 'disarmed'; side: number; uid: number; item: ItemId }
   | { type: 'launched'; side: number; uid: number; missile: number; item: ItemId; eta: number }

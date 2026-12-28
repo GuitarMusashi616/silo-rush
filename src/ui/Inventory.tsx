@@ -3,6 +3,7 @@ import { getItem, ITEMS } from '../data/items';
 import { canUndoTrash, FRESH, freshCount, pieces } from '../core/inventory';
 import { dragged, draggedPiece, dropped, endDrag, startDrag } from './drag';
 import { MACHINES } from '../data/machines';
+import { LAUNCHER } from '../core/launchers';
 import type { GameState, ToolSlot } from '../core/state';
 import type { ArmorSlot, ItemCategory, ToolKind } from '../core/types';
 import { maxUses } from '../core/survival';
@@ -108,6 +109,7 @@ export function Inventory({
     if (wearable(item)) store.dispatch({ t: 'equip', item, piece });
     else if (def.food) store.dispatch({ t: 'food', item: state.player.eat === item ? null : item });
     else if (MACHINES.has(item)) store.dispatch({ t: 'place', item });
+    else if (item === LAUNCHER) store.dispatch({ t: 'assemble' });
     else onSelect(item);
   }
 
@@ -155,7 +157,7 @@ export function Inventory({
         {stocked.length === 0 && <p class="muted">Empty</p>}
         {items.map(({ item, n, piece, slot }) => {
           const def = getItem(item);
-          const action = wearable(item) ? 'Equip' : def.food ? 'Eat automatically' : MACHINES.has(item) ? 'Place' : 'Recipes';
+          const action = wearable(item) ? 'Equip' : def.food ? 'Eat automatically' : MACHINES.has(item) || item === LAUNCHER ? 'Place' : 'Recipes';
           const ench = enchants(slot);
           return (
             <button
@@ -196,6 +198,7 @@ export function Inventory({
                 return state.player.eat === hover.item
                   ? 'Eaten automatically when hungry · click to stop'
                   : `Click to eat it automatically · +${d.food.hunger} food`;
+              if (hover.item === LAUNCHER) return 'Click to place in the War Room';
               if (MACHINES.has(hover.item)) return 'Click or drag to the base to place';
               return 'Click: recipes · right-click: uses';
             })()}

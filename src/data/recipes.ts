@@ -198,15 +198,12 @@ shaped('focus_matrix', 1, ['RMR', 'MDM', 'RMR'], { R: 'redstone', M: 'steel_ingo
 shaped('forcefield_projector', 1, [' D ', 'SSS', 'FBF'], { D: 'diamond', S: 'steel_ingot', F: 'focus_matrix', B: 'energy_tablet' }, 'mffs');
 
 // ── ICBM launchers, defenses ────────────────────────────────────────────────
-shaped('launcher_platform_t1', 1, ['! !', '!C!', '!!!'], { '!': 'bronze_ingot', C: 'basic_circuit' }, 'icbm');
-shaped('launcher_platform_t2', 1, ['! !', '!C!', '!@!'], { '!': 'steel_ingot', C: 'advanced_circuit', '@': 'launcher_platform_t1' }, 'icbm');
-shaped('launcher_platform_t3', 1, ['! !', '!C!', '!@!'], { '!': 'steel_plate', C: 'elite_circuit', '@': 'launcher_platform_t2' }, 'icbm');
-shaped('launcher_frame_t1', 1, ['! !', '!!!', '! !'], { '!': 'bronze_ingot' }, 'icbm');
-shaped('launcher_frame_t2', 1, ['! !', '!@!', '! !'], { '!': 'steel_ingot', '@': 'launcher_frame_t1' }, 'icbm');
-shaped('launcher_frame_t3', 1, ['! !', '!@!', '! !'], { '!': 'steel_plate', '@': 'launcher_frame_t2' }, 'icbm');
-shaped('launcher_panel_t1', 1, ['!!!', '!#!', '!?!'], { '!': 'glass', '#': 'basic_circuit', '?': 'copper_wire' }, 'icbm');
-shaped('launcher_panel_t2', 1, ['!$!', '!#!', '!?!'], { '!': 'steel_ingot', '#': 'advanced_circuit', '?': 'copper_wire', $: 'launcher_panel_t1' }, 'icbm');
-shaped('launcher_panel_t3', 1, ['!$!', '!#!', '!?!'], { '!': 'gold_ingot', '#': 'elite_circuit', '?': 'copper_wire', $: 'launcher_panel_t2' }, 'icbm');
+// ICBM builds a launcher from a platform, support frame and control panel, each
+// with its own recipe per tier. Here a tier is one pile with the same total
+// materials, and tiers 2 and 3 upgrade a launcher you already have.
+structure('launcher_t1', [{ item: 'bronze_ingot', n: 14 }, { item: 'glass', n: 7 }, { item: 'basic_circuit', n: 2 }, { item: 'copper_wire', n: 1 }], 'icbm');
+structure('launcher_t2_upgrade', [{ item: 'steel_ingot', n: 18 }, { item: 'advanced_circuit', n: 2 }, { item: 'copper_wire', n: 1 }], 'icbm');
+structure('launcher_t3_upgrade', [{ item: 'steel_plate', n: 12 }, { item: 'gold_ingot', n: 6 }, { item: 'elite_circuit', n: 2 }, { item: 'copper_wire', n: 1 }], 'icbm');
 shaped('radar_gun', 1, ['@#!', ' $!', '  !'], { '@': 'glass', '!': 'steel_ingot', '#': 'basic_circuit', $: 'stone_button' }, 'icbm');
 shaped('radar_station', 1, ['?@?', ' ! ', '!#!'], { '?': 'gold_ingot', '@': 'radar_gun', '!': 'steel_plate', '#': 'basic_circuit' }, 'icbm');
 shaped('emp_tower', 1, ['?W?', '@!@', '?#?'], { '?': 'steel_plate', W: 'copper_wire', '@': 'energy_tablet', '!': 'elite_circuit', '#': 'motor' }, 'icbm');

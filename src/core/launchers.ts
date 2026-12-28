@@ -1,4 +1,4 @@
-// ICBM launchers on one player's base: assemble from parts, arm, disarm.
+// ICBM launchers on one player's base: place, upgrade, arm, disarm.
 // Firing needs the other base, so it lives in match.ts.
 import { getItem } from '../data/items';
 import { COMBAT, isLaunchable, WARHEAD_BY_MISSILE } from '../data/combat';
@@ -7,30 +7,49 @@ import { add, take } from './inventory';
 import type { GameState } from './state';
 import type { ItemId } from './types';
 
-export const launcherParts = (tier: number): ItemId[] => [
-  `launcher_platform_t${tier}`,
-  `launcher_frame_t${tier}`,
-  `launcher_panel_t${tier}`,
-];
+export const LAUNCHER = 'launcher_t1';
 
-export function canAssemble(state: GameState, tier: number): boolean {
-  return launcherParts(tier).every((p) => (state.inv[p] ?? 0) > 0);
+/** The item that takes a launcher from this tier to the next, or null at the top. */
+export function launcherUpgrade(tier: number): ItemId | null {
+  return tier >= 1 && tier < 3 ? `launcher_t${tier + 1}_upgrade` : null;
 }
 
-export function assembleLauncher(state: GameState, tier: number, events: GameEvent[]): void {
-  if (tier < 1 || tier > 3) return;
+export function isLauncherUpgrade(item: ItemId): boolean {
+  return item === launcherUpgrade(1) || item === launcherUpgrade(2);
+}
+
+/** Why an upgrade can't go on a launcher of this tier, or null if it can. */
+export function launcherUpgradeError(tier: number, upgrade: ItemId): string | null {
+  const next = launcherUpgrade(tier);
+  if (next === upgrade) return null;
+  if (!next || upgrade === launcherUpgrade(tier - 1)) return `This launcher is already Tier ${tier}`;
+  return `This launcher needs the ${getItem(next).name} first`;
+}
+
+export function assembleLauncher(state: GameState, events: GameEvent[]): void {
   if (state.silos.length >= COMBAT.maxLaunchers) {
     events.push({ type: 'error', message: `A base holds ${COMBAT.maxLaunchers} launchers: dismantle one first` });
     return;
   }
-  if (!canAssemble(state, tier)) {
-    events.push({ type: 'error', message: `A Tier ${tier} launcher needs a platform, support frame and control panel` });
+  if (!take(state, LAUNCHER, 1)) {
+    events.push({ type: 'error', message: `Craft a ${getItem(LAUNCHER).name} first` });
     return;
   }
-  for (const p of launcherParts(tier)) take(state, p, 1);
   const uid = state.nextUid++;
-  state.silos.push({ uid, tier, missile: null, cooldown: 0 });
-  events.push({ type: 'assembled', side: 0, uid, tier });
+  state.silos.push({ uid, tier: 1, missile: null, cooldown: 0 });
+  events.push({ type: 'assembled', side: 0, uid, tier: 1 });
+}
+
+/** Raise a launcher one tier where it stands. It keeps its missile, and its reload if it's reloading. */
+export function upgradeLauncher(state: GameState, uid: number, events: GameEvent[], using?: ItemId): void {
+  const s = state.silos.find((x) => x.uid === uid);
+  if (!s) return;
+  const item = launcherUpgrade(s.tier);
+  const error = using || !item ? launcherUpgradeError(s.tier, using ?? '') : null;
+  if (error || !item) return void events.push({ type: 'error', message: error ?? '' });
+  if (!take(state, item, 1)) return void events.push({ type: 'error', message: `You need a ${getItem(item).name}` });
+  s.tier++;
+  events.push({ type: 'launcherUpgraded', uid, tier: s.tier });
 }
 
 export function dismantleLauncher(state: GameState, uid: number, events: GameEvent[]): void {
@@ -43,7 +62,8 @@ export function dismantleLauncher(state: GameState, uid: number, events: GameEve
     return;
   }
   if (s.missile) add(state, s.missile, 1);
-  for (const p of launcherParts(s.tier)) add(state, p, 1);
+  add(state, LAUNCHER, 1);
+  for (let t = 1; t < s.tier; t++) add(state, launcherUpgrade(t)!, 1);
   state.silos.splice(i, 1);
 }
 

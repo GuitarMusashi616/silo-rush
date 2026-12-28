@@ -32,8 +32,8 @@ missile launchers, and flatten the rival's base before it flattens yours.
   same item: put one on, and use up the other from Storage.
 - **Sound:** 🔊 mutes everything; pick a song or skip to the next one in the
   top bar.
-- **Fight:** assemble a launcher (platform, frame, control panel), arm it
-  with a missile and fire. A base holds four launchers, and each takes 30 s
+- **Fight:** craft a Tier 1 Launcher, place it, arm it with a missile and
+  fire. Launcher upgrades raise it to Tier 2 and 3 in place (⇧, or drag them on). A base holds four launchers, and each takes 30 s
   to reload. Incoming missiles stay unknown until they hit. Radar, anti-ballistic missiles, the EMP Tower and
   a forcefield keep you alive. The forcefield burns your stored power to absorb
   part of each hit, so expect a blackout afterwards.
@@ -115,7 +115,7 @@ energy upgrades, per-slot auto-feed and side configuration, hoppers and
 crates, biomes and village trades, synthesized sound and music, the Nether portal unlock,
 the goal tree with next-step hints, the recipe book and crafting animations.
 
-Combat: launchers assembled from platform + frame + panel (ranges 1,000 /
+Combat: launchers with in-place tier upgrades (ranges 1,000 /
 3,000 / 10,000 from ICBM.cfg), 28 missile types with their own effects,
 real-time missile flight, radar (500 blocks), anti-ballistic missiles, the EMP
 Tower (150 blocks, triggered by hand), the MFFS forcefield (paid for in stored power), and a scripted training

@@ -577,6 +577,7 @@ function soundFor(e: GameEvent): [Sfx, number] | null {
       return ['error', 150];
     case 'placed':
     case 'upgraded':
+    case 'launcherUpgraded':
       return ['place', 60];
     case 'pickedUp':
       return ['pickup', 60];

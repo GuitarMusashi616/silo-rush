@@ -344,11 +344,9 @@ item('elite_energy_cube', 'Elite Energy Cube', 'storage', '#3a3a3a', 'mekanism',
 item('ultimate_energy_cube', 'Ultimate Energy Cube', 'storage', '#3a3a3a', 'mekanism', { accent: '#7a2ac4' });
 
 // ── ICBM: launchers, defenses, tools ────────────────────────────────────────
-for (const t of [1, 2, 3]) {
-  item(`launcher_platform_t${t}`, `Launcher Platform T${t}`, 'launcher', '#4a5a3a', 'icbm', { tier: t });
-  item(`launcher_frame_t${t}`, `Launcher Support Frame T${t}`, 'launcher', '#5a5a4a', 'icbm', { tier: t });
-  item(`launcher_panel_t${t}`, `Launcher Control Panel T${t}`, 'launcher', '#3a4a5a', 'icbm', { tier: t });
-}
+item('launcher_t1', 'Tier 1 Launcher', 'launcher', '#4a5a3a', 'icbm', { tier: 1 });
+item('launcher_t2_upgrade', 'Tier 2 Launcher Upgrade', 'launcher', '#2a6a7a', 'icbm', { tier: 2 });
+item('launcher_t3_upgrade', 'Tier 3 Launcher Upgrade', 'launcher', '#6a4a8a', 'icbm', { tier: 3 });
 item('radar_gun', 'Radar Gun', 'component', '#4a5a6a', 'icbm');
 item('radar_station', 'Radar Station', 'defense', '#3a5a4a', 'icbm', { accent: '#3ad83a' });
 item('emp_tower', 'EMP Tower', 'defense', '#2a3a5a', 'icbm', { accent: '#3ad8f0' });

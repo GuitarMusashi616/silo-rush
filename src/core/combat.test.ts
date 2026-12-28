@@ -26,9 +26,14 @@ function power(match: Match, side: number, joules = 1_000_000) {
 
 function launcher(match: Match, side: number, tier = 1): number {
   const p = match.players[side]!;
-  for (const part of ['platform', 'frame', 'panel']) give(p, `launcher_${part}_t${tier}`);
-  matchApply(match, side, { t: 'assemble', tier });
-  return p.silos[p.silos.length - 1]!.uid;
+  give(p, 'launcher_t1');
+  matchApply(match, side, { t: 'assemble' });
+  const { uid } = p.silos[p.silos.length - 1]!;
+  for (let t = 2; t <= tier; t++) {
+    give(p, `launcher_t${t}_upgrade`);
+    matchApply(match, side, { t: 'upgradeLauncher', uid });
+  }
+  return uid;
 }
 
 function run(match: Match, ticks: number): GameEvent[] {
@@ -45,16 +50,26 @@ function launch(match: Match, side: number, missile: string, tier = 1): GameEven
 }
 
 describe('launchers', () => {
-  it('assembles from platform, frame and panel', () => {
+  it('is placed as Tier 1 and upgraded in place, one tier at a time', () => {
     const m = quietMatch();
     const p = m.players[0]!;
-    give(p, 'launcher_platform_t1');
-    give(p, 'launcher_frame_t1');
-    expect(matchApply(m, 0, { t: 'assemble', tier: 1 })[0]?.type).toBe('error');
-    give(p, 'launcher_panel_t1');
-    matchApply(m, 0, { t: 'assemble', tier: 1 });
-    expect(p.silos).toHaveLength(1);
-    expect(p.inv['launcher_panel_t1'] ?? 0).toBe(0);
+    expect(matchApply(m, 0, { t: 'assemble' })[0]?.type).toBe('error');
+    const uid = launcher(m, 0);
+    const silo = p.silos[0]!;
+    Object.assign(silo, { missile: 'condensed_missile', cooldown: 50 });
+    const error = (using?: string) => (matchApply(m, 0, { t: 'upgradeLauncher', uid, using })[0] as { message?: string }).message;
+    expect(error()).toBe('You need a Tier 2 Launcher Upgrade');
+    give(p, 'launcher_t3_upgrade');
+    expect(error('launcher_t3_upgrade')).toBe('This launcher needs the Tier 2 Launcher Upgrade first');
+    give(p, 'launcher_t2_upgrade', 2);
+    matchApply(m, 0, { t: 'upgradeLauncher', uid, using: 'launcher_t2_upgrade' });
+    expect(error('launcher_t2_upgrade')).toMatch(/Tier 3 Launcher Upgrade first|already Tier 2/);
+    matchApply(m, 0, { t: 'upgradeLauncher', uid });
+    expect(error()).toBe('This launcher is already Tier 3');
+    expect(silo).toEqual({ uid, tier: 3, missile: 'condensed_missile', cooldown: 50 });
+    silo.cooldown = 0;
+    matchApply(m, 0, { t: 'dismantle', uid });
+    expect(p.inv).toEqual({ launcher_t1: 1, launcher_t2_upgrade: 2, launcher_t3_upgrade: 1, condensed_missile: 1 });
   });
 
   it('needs stored power and range to fire', () => {

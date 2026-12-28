@@ -3,11 +3,11 @@ import { dragged, dropped } from './drag';
 import { ABM, COMBAT, isLaunchable, WARHEAD_BY_MISSILE } from '../data/combat';
 import { getItem } from '../data/items';
 import { MACHINES } from '../data/machines';
-import { canAssemble } from '../core/launchers';
+import { isLauncherUpgrade, LAUNCHER, launcherUpgrade, launcherUpgradeError } from '../core/launchers';
 import { hasRadar, pulseReady } from '../core/machines';
 import { shieldHp, visibleMissiles, type Match, type Missile } from '../core/match';
 import type { GameState, Silo } from '../core/state';
-import { Bar, Icon, Panel } from './common';
+import { Bar, Icon, Panel, UpgradeArrow } from './common';
 import { fmt, fmtTime } from './format';
 import type { GameStore } from './store';
 import { Explosion, GROUND, MissileSprite, pathXY, useExplosions, XL, XR } from './MissileArt';
@@ -258,21 +258,21 @@ function Effects({ state }: { state: GameState }) {
 
 function Launchers({ store, state, match }: { store: GameStore; state: GameState; match: Match }) {
   const full = state.silos.length >= COMBAT.maxLaunchers;
-  const ready = [1, 2, 3].filter((t) => canAssemble(state, t));
+  const crafted = state.inv[LAUNCHER] ?? 0;
+  const tier = tierNeeded(match);
   return (
     <div class="launchers">
       <div class="sub">
         Launchers {state.silos.length}/{COMBAT.maxLaunchers}
       </div>
-      {ready.map((t) => (
-        <button key={t} class="btn small primary place" disabled={full} title={full ? 'Dismantle a launcher first' : undefined} onClick={() => store.dispatch({ t: 'assemble', tier: t })}>
-          <Icon item={`launcher_platform_t${t}`} size={18} /> Assemble Tier {t} launcher
+      {crafted > 0 && (
+        <button class="btn small primary place" disabled={full} title={full ? 'Dismantle a launcher first' : undefined} onClick={() => store.dispatch({ t: 'assemble' })}>
+          <Icon item={LAUNCHER} size={18} /> Place {getItem(LAUNCHER).name} {crafted > 1 ? `×${crafted}` : ''}
         </button>
-      ))}
-      {state.silos.length === 0 && ready.length === 0 && (
+      )}
+      {state.silos.length === 0 && crafted === 0 && (
         <p class="muted small">
-          Craft a Launcher Platform, Support Frame and Control Panel of the same tier to assemble a launcher. Tier {tierNeeded(match)} reaches the
-          rival.
+          Craft a {getItem(LAUNCHER).name} to get started. {tier > 1 ? `Upgrade it to Tier ${tier} to reach the rival.` : 'It reaches the rival.'}
         </p>
       )}
       <div class="silo-grid">
@@ -301,6 +301,7 @@ function fireBlocker(state: GameState, match: Match, s: Silo): string | null {
 
 function SiloCard({ store, state, match, s }: { store: GameStore; state: GameState; match: Match; s: Silo }) {
   const range = COMBAT.launcherRange[s.tier]!;
+  const next = launcherUpgrade(s.tier);
   const reaches = range >= match.distance;
   const blocker = fireBlocker(state, match, s);
   const [drop, setDrop] = useState<'' | 'ok' | 'bad'>('');
@@ -317,7 +318,7 @@ function SiloCard({ store, state, match, s }: { store: GameStore; state: GameSta
         const item = dragged(e);
         if (!item) return;
         e.preventDefault();
-        setDrop(isLaunchable(item) ? 'ok' : 'bad');
+        setDrop(isLaunchable(item) || (isLauncherUpgrade(item) && !launcherUpgradeError(s.tier, item)) ? 'ok' : 'bad');
       }}
       onDragLeave={(e) => {
         if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDrop('');
@@ -326,16 +327,17 @@ function SiloCard({ store, state, match, s }: { store: GameStore; state: GameSta
         e.preventDefault();
         setDrop('');
         const item = dropped(e);
-        if (item) store.dispatch({ t: 'arm', uid: s.uid, item });
+        if (item) store.dispatch(isLauncherUpgrade(item) ? { t: 'upgradeLauncher', uid: s.uid, using: item } : { t: 'arm', uid: s.uid, item });
       }}
     >
       <header class="machine-head">
-        <Icon item={`launcher_platform_t${s.tier}`} size={22} />
+        <Icon item={s.tier > 1 ? launcherUpgrade(s.tier - 1)! : LAUNCHER} size={22} />
         <span class="machine-name">Tier {s.tier} launcher</span>
+        {next && <UpgradeArrow state={state} to={`Tier ${s.tier + 1} launcher`} needs={[{ item: next, n: 1 }]} onClick={() => store.dispatch({ t: 'upgradeLauncher', uid: s.uid })} />}
         <span class={`status ${reaches ? 'ok' : 'warn'}`} title={`Range ${fmt(range)} blocks; the rival is ${fmt(match.distance)} away`}>
           {reaches ? `range ${fmt(range)}` : 'too short'}
         </span>
-        <button class="x" disabled={s.cooldown > 0} title={s.cooldown > 0 ? 'Reloading: can’t be dismantled yet' : 'Dismantle (returns parts and missile)'} onClick={() => store.dispatch({ t: 'dismantle', uid: s.uid })}>
+        <button class="x" disabled={s.cooldown > 0} title={s.cooldown > 0 ? 'Reloading: can’t be dismantled yet' : 'Dismantle (returns the launcher, its upgrades and missile)'} onClick={() => store.dispatch({ t: 'dismantle', uid: s.uid })}>
           ✕
         </button>
       </header>

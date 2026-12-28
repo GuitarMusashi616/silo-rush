@@ -13,7 +13,7 @@ import type { GameState, MachineInstance, PortId, Side } from '../core/state';
 import type { MachineDef } from '../core/types';
 import { useLayoutEffect, useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { Bar, Icon, Panel } from './common';
+import { Bar, Icon, Panel, UpgradeArrow } from './common';
 import { dragged, dropped, endDrag, MACHINE_TYPE, startDrag, startMove } from './drag';
 import { fmt } from './format';
 import type { GameStore } from './store';
@@ -585,22 +585,10 @@ function MachineCard({ positions, store, state, m, focus }: { positions: number;
   );
 }
 
-/** A quiet arrow next to the name: turns the machine into the next one up. */
 function UpgradeButton({ store, state, m }: { store: GameStore; state: GameState; m: MachineInstance }) {
   const up = MACHINE_UPGRADES.get(m.item);
   if (!up) return null;
-  const ready = up.needs.every((s) => (state.inv[s.item] ?? 0) >= s.n);
-  const list = up.needs.map((s) => `${Math.min(state.inv[s.item] ?? 0, s.n)}/${s.n} ${getItem(s.item).name}`).join('\n');
-  return (
-    <button
-      class={`x up ${ready ? 'ready' : ''}`}
-      aria-label={`Upgrade to ${getItem(up.to).name}`}
-      title={`Upgrade to ${getItem(up.to).name}\n${list}`}
-      onClick={() => store.dispatch({ t: 'upgradeMachine', uid: m.uid })}
-    >
-      ⇧
-    </button>
-  );
+  return <UpgradeArrow state={state} to={getItem(up.to).name} needs={up.needs} onClick={() => store.dispatch({ t: 'upgradeMachine', uid: m.uid })} />;
 }
 
 /** Speed or energy upgrades in a machine: click to add one, right-click to take one out (on a phone: the − button). */

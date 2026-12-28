@@ -2,6 +2,8 @@ import type { ComponentChildren } from 'preact';
 import { getItem } from '../data/items';
 import { iconSvg } from './icons';
 import { infuseSources } from '../core/machines';
+import type { GameState } from '../core/state';
+import type { Stack } from '../core/types';
 
 export function Icon({ item, size = 28, title }: { item: string; size?: number; title?: string }) {
   return (
@@ -11,6 +13,17 @@ export function Icon({ item, size = 28, title }: { item: string; size?: number; 
       title={title ?? getItem(item).name}
       dangerouslySetInnerHTML={{ __html: iconSvg(item, size) }}
     />
+  );
+}
+
+/** A quiet arrow next to a machine's or launcher's name: turns it into the next one up. Hovering lists what that takes. */
+export function UpgradeArrow({ state, to, needs, onClick }: { state: GameState; to: string; needs: readonly Stack[]; onClick: () => void }) {
+  const ready = needs.every((s) => (state.inv[s.item] ?? 0) >= s.n);
+  const list = needs.map((s) => `${Math.min(state.inv[s.item] ?? 0, s.n)}/${s.n} ${getItem(s.item).name}`).join('\n');
+  return (
+    <button class={`x up ${ready ? 'ready' : ''}`} aria-label={`Upgrade to ${to}`} title={`Upgrade to ${to}\n${list}`} onClick={onClick}>
+      ⇧
+    </button>
   );
 }
 

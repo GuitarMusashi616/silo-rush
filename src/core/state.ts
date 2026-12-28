@@ -123,7 +123,7 @@ export interface PowerGrid {
   ratio: number;
 }
 
-/** An assembled ICBM launcher (platform + support frame + control panel). */
+/** An ICBM launcher standing in the base. */
 export interface Silo {
   uid: number;
   tier: number;
@@ -228,6 +228,7 @@ export function upgradeState(s: GameState): GameState {
   // Wherever you already are stays open.
   for (const [ctx, g] of Object.entries(s.gather)) s.biomes[`${ctx}:${g.zone}`] = true;
   refundRemoved(s);
+  upgradeLauncherParts(s);
   upgradeMachines(s);
   // The factory goal became the Energized Smelter and the Basic Factory Upgrade.
   const factory = s.splits['factory'];
@@ -284,6 +285,39 @@ function refundRemoved(s: GameState): void {
     delete s.inv[item];
     if (n > 0) for (const [part, k] of Object.entries(parts)) s.inv[part] = (s.inv[part] ?? 0) + k * n;
   }
+}
+
+/** What each launcher part added at each tier (a higher part was built around the one below). */
+const LAUNCHER_PARTS: Record<string, ReadonlyArray<Record<ItemId, number>>> = {
+  platform: [{ bronze_ingot: 7, basic_circuit: 1 }, { steel_ingot: 6, advanced_circuit: 1 }, { steel_plate: 6, elite_circuit: 1 }],
+  frame: [{ bronze_ingot: 7 }, { steel_ingot: 6 }, { steel_plate: 6 }],
+  panel: [{ glass: 7, basic_circuit: 1, copper_wire: 1 }, { steel_ingot: 6, advanced_circuit: 1, copper_wire: 1 }, { gold_ingot: 6, elite_circuit: 1, copper_wire: 1 }],
+};
+
+/** Launchers used to be crafted in three parts: full sets become a launcher and its upgrades, loose parts their materials. */
+function upgradeLauncherParts(s: GameState): void {
+  const give = (item: ItemId, n: number) => {
+    if (n > 0) s.inv[item] = (s.inv[item] ?? 0) + n;
+  };
+  if (s.lastTrash && /^launcher_(platform|frame|panel)_t\d$/.test(s.lastTrash.item)) s.lastTrash = null;
+  let owned = s.silos.length > 0;
+  let upgraded = s.silos.some((x) => x.tier > 1);
+  for (const tier of [1, 2, 3]) {
+    const have = Object.keys(LAUNCHER_PARTS).map((part) => ({ part, id: `launcher_${part}_t${tier}` })).map((x) => ({ ...x, n: s.inv[x.id] ?? 0 }));
+    const sets = Math.min(...have.map((x) => x.n));
+    give('launcher_t1', sets);
+    for (let t = 2; t <= tier; t++) give(`launcher_t${t}_upgrade`, sets);
+    owned ||= sets > 0;
+    upgraded ||= sets > 0 && tier > 1;
+    for (const { part, id, n } of have) {
+      for (const mats of LAUNCHER_PARTS[part]!.slice(0, tier)) for (const [item, k] of Object.entries(mats)) give(item, k * (n - sets));
+      delete s.inv[id];
+    }
+  }
+  const { platform, panel, frame } = s.splits;
+  if (platform !== undefined && panel !== undefined && frame !== undefined) s.splits['launcher'] ??= Math.max(platform, panel, frame);
+  else if (owned) s.splits['launcher'] ??= s.tick;
+  if (upgraded) s.splits['launcher_t2'] ??= s.tick;
 }
 
 /** Saves from before lanes, sides and the base grid; the Logistical Sorter is gone (refunded). */

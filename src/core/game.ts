@@ -7,7 +7,7 @@ import { click, equip, setZone, stepFight, trade, unequip } from './gather';
 import { ITEMS } from '../data/items';
 import { anvilBook, anvilCombine, anvilMerge, anvilRepair, eat, enchant, grind, moveShelf, setFood, stepSurvival, takeOffArmor, wearArmor, type EnchantTarget } from './survival';
 import { trash, undoTrash } from './inventory';
-import { armSilo, assembleLauncher, disarmSilo, dismantleLauncher } from './launchers';
+import { armSilo, assembleLauncher, disarmSilo, dismantleLauncher, upgradeLauncher } from './launchers';
 import { firePulse, installUpgrade, loadMachine, moveMachine, pickUpMachine, placeMachine, refreshUnlocks, removeUpgrade, setFeed, setSide, stepMachines, unloadMachine, upgradeMachine, type Port } from './machines';
 import type { GameState, PortId, Side } from './state';
 import type { ArmorSlot, ContextId, ItemId, ToolKind } from './types';
@@ -46,7 +46,10 @@ export type Action =
   | { t: 'upgradeMachine'; uid: number; using?: ItemId }
   | { t: 'trash'; item: ItemId; n: number; piece?: number }
   | { t: 'untrash' }
-  | { t: 'assemble'; tier: number }
+  /** Set up a crafted launcher. */
+  | { t: 'assemble' }
+  /** Raise a launcher one tier. `using`: the upgrade dropped on it. */
+  | { t: 'upgradeLauncher'; uid: number; using?: ItemId }
   | { t: 'dismantle'; uid: number }
   | { t: 'arm'; uid: number; item: ItemId }
   | { t: 'disarm'; uid: number }
@@ -143,7 +146,10 @@ export function applyAction(state: GameState, a: Action): GameEvent[] {
       undoTrash(state, events);
       break;
     case 'assemble':
-      assembleLauncher(state, a.tier, events);
+      assembleLauncher(state, events);
+      break;
+    case 'upgradeLauncher':
+      upgradeLauncher(state, a.uid, events, a.using);
       break;
     case 'dismantle':
       dismantleLauncher(state, a.uid, events);

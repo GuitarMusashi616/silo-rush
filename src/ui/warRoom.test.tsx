@@ -52,3 +52,23 @@ it('never shows what is coming or loaded, and the EMP button destroys it', () =>
   expect(root.textContent).toContain('EMP pulse destroyed Nuclear Missile');
   expect(root.textContent).toContain('Pulse active');
 });
+
+it('places a launcher and upgrades it from the arrow by its name', () => {
+  const match = createMatch(8, { distance: 2500, difficulty: 'recruit' });
+  match.rival = null;
+  const me = match.players[0]!;
+  me.inv = { launcher_t1: 1, launcher_t2_upgrade: 1 };
+  root = document.body.appendChild(document.createElement('div'));
+  const store = { match, me: 0, rivalName: 'Foe', onEvents: () => () => {}, dispatch: (a: Action) => matchApply(match, 0, a) } as unknown as GameStore;
+  const draw = () => act(() => render(<WarRoom store={store} state={me} />, root!));
+  const click = (q: string) => act(() => root!.querySelector<HTMLElement>(q)!.click());
+  draw();
+  click('.btn.place');
+  draw();
+  expect(root.querySelector<HTMLElement>('.silo .up')!.title).toBe('Upgrade to Tier 2 launcher\n1/1 Tier 2 Launcher Upgrade');
+  click('.silo .up');
+  draw();
+  expect(me.silos[0]!.tier).toBe(2);
+  expect(root.querySelector('.silo .machine-name')!.textContent).toBe('Tier 2 launcher');
+  expect(root.querySelector<HTMLElement>('.silo .up')!.title).toContain('0/1 Tier 3 Launcher Upgrade');
+});

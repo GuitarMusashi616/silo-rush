@@ -1075,3 +1075,17 @@ describe('saves from before the forcefield, gear and infuser changes', () => {
     for (let i = 0; i < 5; i++) step(s);
   });
 });
+
+describe('saves with launcher parts', () => {
+  it('turn full sets into launchers and loose parts into materials', () => {
+    const s = createState(96);
+    s.inv = { launcher_platform_t2: 2, launcher_frame_t2: 1, launcher_panel_t2: 1, launcher_panel_t1: 1 };
+    s.splits = { platform: 5, panel: 9, frame: 7 };
+    upgradeState(s);
+    expect(s.inv).toEqual({
+      launcher_t1: 1, launcher_t2_upgrade: 1, // the set
+      bronze_ingot: 7, basic_circuit: 2, steel_ingot: 6, advanced_circuit: 1, glass: 7, copper_wire: 1, // a T2 platform and a T1 panel
+    });
+    expect(s.splits['launcher']).toBe(9);
+  });
+});

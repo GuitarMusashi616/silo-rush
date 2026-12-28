@@ -222,6 +222,10 @@ function handle(events: GameEvent[], me: number): void {
         toast(`⇧ Upgraded to ${getItem(e.item).name}`, 'good');
         afterRender(() => pulse(`[data-machine="${e.uid}"]`, 'pop'));
         break;
+      case 'launcherUpgraded':
+        toast(`⇧ Launcher upgraded to Tier ${e.tier}`, 'good');
+        afterRender(() => pulse(`[data-silo="${e.uid}"]`, 'pop'));
+        break;
       case 'hurt':
         pulse('.survival', 'flash-hurt');
         if (e.source === 'starving') break;

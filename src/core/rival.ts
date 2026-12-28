@@ -5,7 +5,7 @@
 import { ABM, COMBAT, WARHEAD_BY_MISSILE, tierForRange } from '../data/combat';
 import { add } from './inventory';
 import { pulseReady } from './machines';
-import { launcherParts } from './launchers';
+import { LAUNCHER, launcherUpgrade } from './launchers';
 import type { Match } from './match';
 import { matchApply } from './match';
 import { randInt } from './rng';
@@ -160,25 +160,31 @@ export function stepRival(match: Match, r: RivalState): void {
   const close = match.missiles.some((m) => m.to === SIDE && m.from !== SIDE && m.seen && m.dist - m.pos - m.speed * 20 <= COMBAT.empRadius * 1000);
   if (close && pulseReady(p)) act({ t: 'pulse' });
 
+  const newLauncher = () => {
+    add(p, LAUNCHER, 1);
+    act({ t: 'assemble' });
+    return p.silos[p.silos.length - 1];
+  };
+
   // Strike launcher: upgrade as the timetable allows.
   if (t >= plan.launcher) {
     const tier = t >= plan.t3 ? 3 : t >= plan.t2 ? 2 : 1;
-    const silo = p.silos.find((s) => s.uid === r.strikeSilo);
-    if (!silo || (silo.tier < tier && silo.cooldown === 0)) {
-      if (silo) act({ t: 'dismantle', uid: silo.uid });
-      for (const part of launcherParts(tier)) add(p, part, 1);
-      act({ t: 'assemble', tier });
-      r.strikeSilo = p.silos[p.silos.length - 1]?.uid ?? null;
+    let silo = p.silos.find((s) => s.uid === r.strikeSilo);
+    if (!silo) {
+      silo = newLauncher();
+      r.strikeSilo = silo?.uid ?? null;
       if (!r.nextVolley) r.nextVolley = match.tick;
+    }
+    while (silo && silo.tier < tier) {
+      add(p, launcherUpgrade(silo.tier)!, 1);
+      act({ t: 'upgradeLauncher', uid: silo.uid });
     }
   }
 
   // Defensive launcher with anti-ballistic missiles, re-armed every minute.
   if (t >= plan.abm) {
     if (r.abmSilo === null) {
-      for (const part of launcherParts(1)) add(p, part, 1);
-      act({ t: 'assemble', tier: 1 });
-      r.abmSilo = p.silos[p.silos.length - 1]?.uid ?? null;
+      r.abmSilo = newLauncher()?.uid ?? null;
     }
     const silo = p.silos.find((s) => s.uid === r.abmSilo);
     if (silo && !silo.missile && match.tick >= r.abmAt) {
